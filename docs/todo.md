@@ -4,17 +4,15 @@ The decisions are in `docs/design.md`; this file lists what is still to build or
 
 ## Open decisions
 
-- The engine: graphql-js with graphql-http (recommended: small, framework-agnostic), or Yoga /
-  Mercurius.
-- The level middleware runs at: the operation, the root field or every field.
-- Whether field resolvers run in the operation's `graphql` context or in a `fork` of it.
+None now; the engine, the middleware level and the context are decided in `docs/design.md`.
 
 ## @leyyo/graphql
 
 - Schema (code-first SDL) from the `@Input` and `@Output` DTOs: `input` and `type`, mapped types
   (`PartialType`, `PickType`, ...), views (`@Expose`, `@Exclude`).
 - Scalars: `DateTime` (UTC ISO), `JSON`, `Url`, `Email`.
-- Literals and string enums as GraphQL enums through `graphqlEnum` (`docs/design.md`).
+- Literals and string enums as GraphQL enums through `graphqlEnum` (`docs/design.md`; the tool
+  itself is done, with `UnknownEnumNameError`).
 - A `resolver` stereotype; `@GraphqlResolver`, `@Query`, `@Mutation`, `@ResolveField`.
 - Running a resolver through `compileHandler` in the `graphql` context: enrichers, checks,
   security, input pipeline, interceptors, output cast; `@Timeout` and durations per operation.

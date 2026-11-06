@@ -1,0 +1,5 @@
+{
+  "leyyo.graphql.error": {
+    "UnknownEnumNameError": "{{name}} is not a value of the enum"
+  }
+}

@@ -5,6 +5,25 @@ middleware (enrichers, checks, interceptors, security) in the `graphql` context.
 
 ## Decisions
 
+### Engine (2026-11-06)
+
+- graphql-js runs the schema; graphql-http serves it over HTTP. Both are small and know no
+  framework, so the endpoint plugs into the express and fastify providers of leyyo/server-mono
+  alike. Not Yoga, Mercurius or Apollo Server: their plugins and contexts repeat what the DI,
+  middleware and ASL of `@leyyo/core` already do.
+
+### Middleware and context (2026-11-06)
+
+- A resolver method is what a route is in HTTP: it is the handler that `compileHandler` runs.
+- The app's middleware (`pipeline.use`: enrichers, security, ...) runs once per operation, not
+  once per field: a query of fifty fields authenticates once.
+- The middleware of a resolver class and method runs on every call of that resolver, for
+  `@Query` / `@Mutation` and `@ResolveField` alike; only what is written on the resolver.
+- Plain properties (fields without a resolver) run no middleware; graphql-js's default resolver
+  reads them.
+- One `graphql` context per operation; field resolvers run in it, never in a `fork` (a copy per
+  field is costly in long lists, and the per-request DataLoader needs one shared `memo`).
+
 ### Callers (2026-11-06)
 
 - Only front ends call GraphQL. Services never call each other through GraphQL: there is no

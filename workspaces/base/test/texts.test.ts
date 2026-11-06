@@ -1,0 +1,15 @@
+import { describe, expect, it } from 'vitest';
+import { UnknownEnumNameError } from '@leyyo/graphql';
+import en from '../src/assets/i18n/en.json' with { type: 'json' };
+
+// Every exported error class has an en text (the leyyo `txt` rule).
+const texts = en as Record<string, Record<string, string> | undefined>;
+
+describe('[3.1] en texts', () => {
+  it('[3.1.1] every error class has a text', () => {
+    const errors = texts['leyyo.graphql.error'] ?? {};
+    for (const cls of [UnknownEnumNameError]) {
+      expect(errors[cls.name], cls.name).toBeTypeOf('string');
+    }
+  });
+});

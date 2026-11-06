@@ -79,6 +79,11 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   arguments; the default of a pipe (`Default(...)`) as the default of an input; and its JSON
   Schema under `extensions.jsonSchema` for tools. A type shows the `@Description` of its class,
   a resolver field that of its method.
+- The rule line shows only what the rules add, not the keywords of the field's own type (a
+  date's `date-time`).
+- Wire types: when a pipe changes the type on its side (its JSON Schema `type` is a scalar of
+  another kind, `ToJsonString` sends a record as a text), the field has that scalar on that side
+  (`values: String!` in the type, `values: JSON!` in the input), with the same nullability.
 - No directives (`@constraint(...)`): graphql-js does not print the directives of a schema made
   in code. GraphQL checks none of the rules; the input pipeline does.
 

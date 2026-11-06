@@ -13,7 +13,7 @@ None now; the engine, the middleware level and the context are decided in `docs/
   the names of `docs/design.md` ("Schema names").
 - Done: views and field access: one type per DTO, fields left out at run time nullable.
 - Done: rules, descriptions, deprecations and pipe defaults from the JSON Schema of `@leyyo/doc`.
-- Schema, still open: pipes that change a type (the wire type of inputs).
+- Done: wire types of pipes that change a type, on their side.
 - Literals and string enums as GraphQL enums through `graphqlEnum` (`docs/design.md`; the tool
   itself is done, with `UnknownEnumNameError`).
 - Done: the `resolver` stereotype, `@GraphqlResolver`, `@GraphqlQuery`, `@GraphqlMutation`,
@@ -42,9 +42,10 @@ None now; the engine, the middleware level and the context are decided in `docs/
 - leyyo/entity-mono: `@leyyo/entity-graphql`, the standard queries and mutations of an entity.
 - leyyo/cli-mono: `leyyo list resolvers`, `leyyo generate resolver`; the SDL in the
   `leyyo-build` manifest and in leyyo/doc-mono.
-- The org's Angular library: the GraphQL client over `HttpClient`, with the enum translation link.
 
 ## Later
 
+- The Angular client (postponed 2026-11-06 to a later phase; the org's Angular library does not
+  exist yet): the GraphQL client over `HttpClient`, with the enum translation link.
 - Subscriptions, after the WebSocket phase (the `ws` area); `@defer` / `@stream`.
 - Field access (IAM), when it comes.

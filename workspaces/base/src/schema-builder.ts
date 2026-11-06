@@ -215,9 +215,11 @@ class SchemaBuild {
     spec: FieldSpec,
     node: TypeNode,
   ): GraphQLInputFieldConfig {
-    const type = this._type(node, 'input') as GraphQLInputType;
     const json = this._jsonOf(cls, owner, 'input', spec.name);
-    const docs = this._docs(json, docOf(cls, spec.name).deprecated);
+    const type = this._wireType(this._type(node, 'input'), json) as GraphQLInputType;
+    const docs = this._docs(json, docOf(cls, spec.name).deprecated, {
+      base: this._json.input.of(node),
+    });
     // A class field initializer, or the default of a pipe (`Default(...)`).
     const value = this._defaultsOf(cls)[spec.name] ?? json?.['default'];
     if (value === undefined) {
@@ -254,14 +256,22 @@ class SchemaBuild {
   private _docs(
     json: JsonSchema | undefined,
     deprecated: string | true | undefined,
-    own: { readonly description?: string | undefined } = {},
+    own: { readonly description?: string | undefined; readonly base?: JsonSchema } = {},
   ): {
     readonly description?: string;
     readonly deprecationReason?: string;
     readonly extensions?: Readonly<Record<string, unknown>>;
   } {
     const text = typeof json?.['description'] === 'string' ? json['description'] : own.description;
-    const rules = json === undefined ? undefined : this._rulesText(json);
+    // Only what the rules add: the field's type says its own keywords (`date-time` of a date).
+    const base = own.base ?? {};
+    const added =
+      json === undefined
+        ? undefined
+        : Object.fromEntries(
+            Object.entries(json).filter(([k, v]) => JSON.stringify(base[k]) !== JSON.stringify(v)),
+          );
+    const rules = added === undefined ? undefined : this._rulesText(added);
     const description = [text, rules].filter((t) => t !== undefined && t !== '').join('\n\n');
     return {
       ...(description === '' ? {} : { description }),
@@ -342,6 +352,43 @@ class SchemaBuild {
       return value.every((i) => this._isLiteral(i));
     }
     return ['string', 'number', 'boolean'].includes(typeof value);
+  }
+
+  /**
+   * The type a field has on the wire when a pipe changes it on that side: its JSON Schema says a
+   * scalar of another kind than the declared type (`ToJsonString` sends a record as a text), so the
+   * field is that scalar, with the same nullability. A date, an enum or `JSON` of the same kind
+   * stays as it is.
+   */
+  private _wireType(type: GraphQLType, json: JsonSchema | undefined): GraphQLType {
+    const wire = json?.['type'];
+    const scalar = typeof wire === 'string' ? JSON_SCHEMA_SCALARS[wire] : undefined;
+    if (scalar === undefined) {
+      return type;
+    }
+    const isNonNull = type instanceof GraphQLNonNull;
+    const named = isNonNull ? (type.ofType as GraphQLType) : type;
+    if (this._kindOf(named) === wire || (wire === 'integer' && this._kindOf(named) === 'number')) {
+      return type;
+    }
+    return isNonNull ? new GraphQLNonNull(scalar) : scalar;
+  }
+
+  /** The JSON Schema type of a GraphQL type's values, as far as `_wireType` compares them. */
+  private _kindOf(type: GraphQLType): string | undefined {
+    if (type === GraphQLString || type === DATE_TIME || type instanceof GraphQLEnumType) {
+      return 'string';
+    }
+    if (type === GraphQLInt) {
+      return 'integer';
+    }
+    if (type === GraphQLFloat) {
+      return 'number';
+    }
+    if (type === GraphQLBoolean) {
+      return 'boolean';
+    }
+    return undefined;
   }
 
   /** The type without its outer non-null. */
@@ -500,17 +547,17 @@ class SchemaBuild {
                   // Never sent out (`@Exclude`), so never in an output type.
                   .filter(({ spec }) => !spec.exclude)
                   .map(({ spec, node: field }) => {
-                    const type = this._type(field, 'output');
+                    const json = this._jsonOf(cls, node, 'output', spec.name);
+                    const type = this._wireType(this._type(field, 'output'), json);
                     return [
                       spec.name,
                       {
                         type: (this._isDroppable(cls, spec)
                           ? this._nullable(type)
                           : type) as GraphQLOutputType,
-                        ...this._docs(
-                          this._jsonOf(cls, node, 'output', spec.name),
-                          docOf(cls, spec.name).deprecated,
-                        ),
+                        ...this._docs(json, docOf(cls, spec.name).deprecated, {
+                          base: this._json.output.of(field),
+                        }),
                       },
                     ];
                   }),

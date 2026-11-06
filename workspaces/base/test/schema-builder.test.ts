@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CanView,
   defineLiteral,
+  definePipe,
   defineValidator,
   defineView,
   DeveloperError,
@@ -351,6 +352,43 @@ describe('[5.6] rules and documents', () => {
       minLength: 3,
       maxLength: 50,
     });
+  });
+  it('[5.6.2] gives a field the type a pipe sends, on the side of the pipe only', () => {
+    const AsText = definePipe({
+      fqn: 'schema_test.AsText',
+      mode: 'response',
+      transform: (value) => JSON.stringify(value),
+      properties: {
+        'json-schema': (_options, ctx) =>
+          ctx.direction === 'output' ? { type: 'string' } : undefined,
+      },
+    });
+
+    class SettingsDto {
+      @AsText() @Field('Record<string, string>') values!: Record<string, string>;
+      @Field('date') savedAt!: Date;
+    }
+    setFqn(SettingsDto, 'schema_test.SettingsDto');
+
+    class SaveSettingsDto {
+      @Field(SettingsDto) settings!: SettingsDto;
+    }
+    setFqn(SaveSettingsDto, 'schema_test.SaveSettingsDto');
+
+    @GraphqlResolver()
+    class SettingsResolver {
+      @GraphqlQuery() @Output(SettingsDto) settings(): undefined {
+        return undefined;
+      }
+
+      @GraphqlMutation() @Input(SaveSettingsDto) @Output('boolean') save(): boolean {
+        return true;
+      }
+    }
+
+    const text = printSchema(schemaBuilder.build([SettingsResolver]));
+    expect(text).toContain('type Settings {\n  values: String!\n  savedAt: DateTime!\n}');
+    expect(text).toContain('input SettingsInput {\n  values: JSON!\n  savedAt: DateTime!\n}');
   });
 });
 

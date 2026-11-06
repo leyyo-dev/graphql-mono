@@ -4,6 +4,7 @@ import {
   compileHandler,
   config,
   DeveloperError,
+  durationLimits,
   errorTexts,
   HandlerContext,
   logger,
@@ -298,18 +299,44 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         );
       return (await call()) as ExecutionResult;
     } catch (e) {
-      const result = toErrorResult(e, asl.correlationId);
-      if (!result.ok) {
-        const log = logger.named(GraphqlRuntimeImpl);
-        const fields = { context: CONTEXT, target: ctx.member, status: result.status };
-        if (result.status >= 500) {
-          log.error('operation failed', result.error, fields);
-        } else {
-          log.debug('operation refused', result.error, fields);
-        }
-        return { errors: [toGraphqlError(result)] };
-      }
+      return this._refused(e, ctx);
+    } finally {
+      this._measure(ctx);
+    }
+  }
+
+  /** The answer of an operation the app's middleware refused or that failed around `execute`. */
+  private _refused(e: unknown, ctx: HandlerContext): ExecutionResult {
+    const result = toErrorResult(e, asl.correlationId);
+    if (result.ok) {
       return { errors: [new GraphQLError('Internal error')] };
+    }
+    const log = logger.named(GraphqlRuntimeImpl);
+    const fields = { context: CONTEXT, target: ctx.member, status: result.status };
+    if (result.status >= 500) {
+      log.error('operation failed', result.error, fields);
+    } else {
+      log.debug('operation refused', result.error, fields);
+    }
+    return { errors: [toGraphqlError(result)] };
+  }
+
+  /**
+   * Reports how long the whole operation took, from before the app's middleware to the answer,
+   * classified by the app's duration limits: to `onDuration`, else as a log entry. Each resolver
+   * reports its own call as well.
+   */
+  private _measure(ctx: HandlerContext): void {
+    const durationMs = ctx.elapsedMs;
+    const limits = this._settings.durationLimits;
+    const kind = durationLimits.classify(durationMs, limits);
+    const target = `graphql.${ctx.member}`;
+    if (this._settings.onDuration === undefined) {
+      logger
+        .named(GraphqlRuntimeImpl)
+        .duration('operation finished', durationMs, kind, { context: CONTEXT, target });
+    } else {
+      this._settings.onDuration({ context: CONTEXT, target, durationMs, kind, limits });
     }
   }
 

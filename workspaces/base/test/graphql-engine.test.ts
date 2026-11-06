@@ -21,11 +21,14 @@ import {
   NotFoundError,
   Output,
   PipelineSettings,
+  registry,
   Public,
   setFqn,
+  Timeout,
   token,
   type AnyClass,
   type ConfigSource,
+  type DurationReport,
   type HandlerContext,
 } from '@leyyo/core';
 import { HttpList, PageQuery } from '@leyyo/common-http';
@@ -185,6 +188,13 @@ class TaskResolver {
       new NotFoundError({ entity: 'task', id: 1 }),
       new NotFoundError({ entity: 'task', id: 2 }),
     ]);
+  }
+
+  @GraphqlQuery()
+  @Output('string')
+  async slow(): Promise<string> {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    return 'late';
   }
 
   @GraphqlQuery()
@@ -475,5 +485,40 @@ describe('[6.4] error texts', () => {
       callLanguage.set('tr');
     });
     expect(result.errors?.[0]?.message).toBe('Internal error');
+  });
+});
+
+describe('[6.5] durations and timeouts', () => {
+  function withSettings(settings: PipelineSettings): GraphqlRuntime {
+    const resolvers: AnyClass[] = [TaskResolver, MemoResolver, ProjectResolver];
+    return graphqlEngine.create({
+      resolvers,
+      container: new Container({ classes: resolvers }),
+      pipeline: settings,
+    });
+  }
+
+  it('[6.5.1] reports the whole operation once, besides each resolver', async () => {
+    const reports: DurationReport[] = [];
+    const settings = new PipelineSettings().configure({
+      durationLimits: { warnMs: 10_000 },
+      onDuration: (report) => {
+        reports.push(report);
+      },
+    });
+    await withSettings(settings).execute({ query: 'query Health { health tasks { id } }' });
+    const operations = reports.filter((r) => r.target === 'graphql.Health');
+    expect(operations).toHaveLength(1);
+    expect(operations[0]).toMatchObject({ context: 'graphql', kind: 'expected' });
+    expect(reports.map((r) => r.target)).toEqual(
+      expect.arrayContaining(['TaskResolver.health', 'TaskResolver.tasks', 'graphql.Health']),
+    );
+  });
+
+  it("[6.5.2] lets the app's @Timeout end the whole operation with a 504", async () => {
+    const settings = new PipelineSettings().use(registry.get(Timeout), 20);
+    const result = await withSettings(settings).execute({ query: '{ slow }' });
+    expect(result.data).toBeUndefined();
+    expect(result.errors?.[0]?.extensions).toMatchObject({ name: 'InternalError', status: 504 });
   });
 });

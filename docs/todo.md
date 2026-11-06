@@ -21,7 +21,7 @@ None now; the engine, the middleware level and the context are decided in `docs/
 - Done: `graphqlEngine.create` / `runtime.execute`: one `graphql` context per operation, the app's
   middleware once, resolvers through `compileHandler` with `joinScope`, errors as
   `extensions: { name, status, params }`, partial results, `parentOf` for field resolvers.
-- Execution, still open: `@Timeout` and durations per operation (each resolver has its own now).
+- Done: durations per operation (`onDuration` or the log) and the app's `@Timeout` around it.
 - Done: batch field resolvers (`@GraphqlField({ isBatch: true })`, `graphqlEngine.parentsOf`)
   instead of DataLoader; repositories plug in with `getMany` from the resolver.
 - Done: lists with `PageQuery` and `HttpList<T>` of `@leyyo/common-http`; input defaults.

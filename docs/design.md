@@ -111,6 +111,13 @@ meets the types. This holds for every rule below.
   checks, then its interceptors around the whole operation. The resolvers are compiled with an
   empty pipeline (the app's duration settings only), so they run their class's and method's
   middleware alone.
+- Durations: the whole operation is measured, from before the app's middleware to the answer,
+  and classified by the app's duration limits; it goes to `onDuration` (target
+  `graphql.{operation name or kind}`) or into the log, once per operation. Each resolver
+  reports its own call besides.
+- Timeouts: the app's `@Timeout` (`pipeline.use(registry.get(Timeout), ms)`) is an interceptor,
+  so it wraps the whole operation and ends it with a 504 (`InternalError` to the client); a
+  resolver's own `@Timeout` ends only its field.
 - An app check of the `input` stage is refused at `create` (`leyyo.graphql.app-input-check`): an
   operation has no single input. Put it on the resolvers.
 - `@Public`: the app's security middleware is left out only when every root field of the

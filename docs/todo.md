@@ -40,8 +40,11 @@ None now; the engine, the middleware level and the context are decided in `docs/
 ## Elsewhere
 
 - leyyo/entity-mono: `@leyyo/entity-graphql`, the standard queries and mutations of an entity.
-- leyyo/cli-mono: `leyyo list resolvers`, `leyyo generate resolver`; the SDL in the
-  `leyyo-build` manifest and in leyyo/doc-mono.
+- Done in leyyo/cli-mono 4.1.22: the manifest reads resolvers and their fields,
+  `leyyo list resolvers`, `leyyo generate resolver [--type <Dto>]`.
+- leyyo/cli-mono, open: the SDL. The manifest is read without running anything, while the SDL is
+  the schema builder's output from the running decorators; a command that imports the package
+  (or a build step) would write it. To decide when a document needs it.
 
 ## Later
 

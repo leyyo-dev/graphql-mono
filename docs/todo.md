@@ -52,5 +52,8 @@ None now; the engine, the middleware level and the context are decided in `docs/
 
 - The Angular client (postponed 2026-11-06 to a later phase; the org's Angular library does not
   exist yet): the GraphQL client over `HttpClient`, with the enum translation link.
-- Subscriptions, after the WebSocket phase (the `ws` area); `@defer` / `@stream`.
+- Subscriptions, after the WebSocket phase (the `ws` area); `@defer` / `@stream`. Since
+  @leyyo/core 4.1.63 a handler that returns an async iterable gives `result.stream` from
+  `plan.invoke` (each item through the output pipeline, in the call's context; outcome, failure
+  log and duration when it ends): a subscription resolver can use it directly.
 - Field access (IAM), when it comes.

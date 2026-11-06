@@ -1,0 +1,154 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  Container,
+  correlation,
+  DeveloperError,
+  Field,
+  Input,
+  Output,
+  PipelineSettings,
+  provider,
+  setFqn,
+  type HandlerContext,
+} from '@leyyo/core';
+import {
+  graphqlEngine,
+  GraphqlMutation,
+  GraphqlQuery,
+  GraphqlResolver,
+  type GraphqlRuntime,
+} from '@leyyo/graphql';
+import { graphqlHttp } from '@leyyo/graphql-http';
+import { HTTP_REQUEST, MemoryHttpProvider, type HttpReply } from '@leyyo/server';
+
+class NoteIdDto {
+  @Field('integer') id!: number;
+}
+setFqn(NoteIdDto, 'http_test.NoteIdDto');
+
+const seenAgents: (string | undefined)[] = [];
+
+@GraphqlResolver()
+class NoteResolver {
+  @GraphqlQuery()
+  @Output('string')
+  hello(_input: unknown, ctx: HandlerContext): string {
+    seenAgents.push(ctx.find(HTTP_REQUEST)?.headers['user-agent']);
+    return 'hi';
+  }
+
+  @GraphqlMutation()
+  @Input(NoteIdDto)
+  @Output('integer')
+  removeNote(input: NoteIdDto): number {
+    return input.id;
+  }
+}
+
+function runtime(): GraphqlRuntime {
+  return graphqlEngine.create({
+    resolvers: [NoteResolver],
+    container: new Container({ classes: [NoteResolver] }),
+    pipeline: new PipelineSettings(),
+  });
+}
+
+function server(): MemoryHttpProvider {
+  const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+  graphqlHttp.mount(runtime());
+  return memory;
+}
+
+const bodyOf = (reply: HttpReply): unknown => JSON.parse(reply.body as string);
+
+afterEach(() => {
+  correlation.$testReset();
+  provider.$testClear('http-server');
+});
+
+describe('[2.1] endpoint', () => {
+  it('[2.1.1] answers a POST under the context path as graphql-response+json', async () => {
+    const reply = await server().inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      headers: { 'user-agent': 'test-agent' },
+      body: { query: '{ hello }' },
+    });
+    expect(reply.status).toBe(200);
+    expect(reply.contentType).toBe('application/graphql-response+json; charset=utf-8');
+    expect(bodyOf(reply)).toEqual({ data: { hello: 'hi' } });
+    expect(seenAgents.at(-1)).toBe('test-agent');
+  });
+
+  it('[2.1.2] runs a mutation with variables', async () => {
+    const reply = await server().inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: 'mutation ($id: Int!) { removeNote(id: $id) }', variables: { id: 5 } },
+    });
+    expect(bodyOf(reply)).toEqual({ data: { removeNote: 5 } });
+  });
+
+  it('[2.1.3] answers a GET query and refuses a GET mutation with 405', async () => {
+    const memory = server();
+    const query = await memory.inject({ method: 'GET', path: '/notes-api/graphql?query={hello}' });
+    expect(bodyOf(query)).toEqual({ data: { hello: 'hi' } });
+    const mutation = await memory.inject({
+      method: 'GET',
+      path: '/notes-api/graphql',
+      query: { query: 'mutation { removeNote(id: 1) }' },
+    });
+    expect(mutation.status).toBe(405);
+    expect(mutation.headers['Allow']).toBe('POST');
+  });
+
+  it('[2.1.4] answers 400 for a request without a query or with a broken one', async () => {
+    const memory = server();
+    const empty = await memory.inject({ method: 'POST', path: '/notes-api/graphql', body: {} });
+    expect(empty.status).toBe(400);
+    expect(bodyOf(empty)).toEqual({ errors: [{ message: 'The request needs a query' }] });
+    const broken = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ nothing }' },
+    });
+    expect(broken.status).toBe(400);
+  });
+
+  it('[2.1.5] answers 200 as application/json to a client that asks only for it', async () => {
+    const reply = await server().inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      headers: { accept: 'application/json' },
+      body: { query: '{ nothing }' },
+    });
+    expect(reply.status).toBe(200);
+    expect(reply.contentType).toBe('application/json; charset=utf-8');
+  });
+
+  it('[2.1.6] takes the correlation id of the request and sends it back', async () => {
+    const reply = await server().inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      headers: { 'correlation-id': 'corr-42' },
+      body: { query: '{ hello }' },
+    });
+    const header = Object.entries(reply.headers).find(
+      ([name]) => name.toLowerCase() === 'correlation-id',
+    );
+    expect(header?.[1]).toBe('corr-42');
+  });
+});
+
+describe('[2.2] mistakes', () => {
+  it('[2.2.1] refuses to mount without an HTTP server', () => {
+    let error: unknown;
+    try {
+      graphqlHttp.mount(runtime());
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(DeveloperError);
+    expect((error as DeveloperError).code).toBe('leyyo.graphql.no-server');
+  });
+});

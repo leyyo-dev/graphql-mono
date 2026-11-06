@@ -35,9 +35,23 @@
 
 # @leyyo/graphql-http
 
-The GraphQL endpoint of a Leyyo service, served by the `http-server` of `@leyyo/server`. Work in
-progress; the plan is in the repository's `docs/todo.md`.
+The GraphQL endpoint of a Leyyo service, served by the `http-server` of `@leyyo/server`.
 
 ```bash
 npm install @leyyo/core @leyyo/graphql @leyyo/graphql-http
 ```
+
+```ts
+import { graphqlEngine } from '@leyyo/graphql';
+import { graphqlHttp } from '@leyyo/graphql-http';
+
+FastifyProvider.create().http({ contextPath: 'orders-api' }).attach();
+graphqlHttp.mount(graphqlEngine.create({ resolvers: [OrderResolver] }));
+// POST /orders-api/graphql  { "query": "{ orders { id } }" }
+```
+
+- `POST` for every operation, `GET` for queries only (a mutation is 405).
+- `application/graphql-response+json`: 200 with `data`, else the status of the first error; a
+  client that asks only for `application/json` gets 200.
+- The correlation id of the request comes back in the answer; middleware reads the request
+  through `HTTP_REQUEST`.

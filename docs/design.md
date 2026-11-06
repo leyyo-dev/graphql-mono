@@ -37,6 +37,21 @@ meets the types. This holds for every rule below.
    its top: its call can fail on its own, and its error then nulls only that field, so the rest
    of the answer stays (partial results).
 
+### HTTP endpoint (2026-11-06)
+
+- `graphqlHttp.mount(runtime, { path? })` adds `POST` and `GET` routes to the attached HTTP
+  server at the context path and `/graphql` (`/orders-api/graphql`), before it listens.
+- GraphQL over HTTP: `POST` with `{ query, variables, operationName }`; `GET` with the same in
+  the query (`variables` as JSON text), for queries only (a mutation is 405, `Allow: POST`).
+- Answers are `application/graphql-response+json`: 200 with `data`, else the status of the
+  first error (the 403 of a refusing check), 400 for a request GraphQL cannot run. A client that
+  asks only for `application/json` gets that, with 200 for every operation.
+- The correlation id comes from the request's headers and goes back in the answer's;
+  `HTTP_REQUEST` is in the context, so middleware reads the headers as in HTTP.
+- The routes are the provider's, not the controllers' of `httpServer`: `httpServer.dispatch`
+  (the service's own bulk, `@leyyo/app-bulk`) does not see them yet. The gateway's bulk sends
+  its entries over the network, so it is not affected.
+
 ### Execution (2026-11-06)
 
 - `graphqlEngine.create({ resolvers, container?, pipeline? })` builds the schema and compiles
@@ -77,9 +92,10 @@ meets the types. This holds for every rule below.
 
 ### Engine (2026-11-06)
 
-- graphql-js runs the schema; graphql-http serves it over HTTP. Both are small and know no
-  framework, so the endpoint plugs into the express and fastify providers of leyyo/server-mono
-  alike. Not Yoga, Mercurius or Apollo Server: their plugins and contexts repeat what the DI,
+- graphql-js runs the schema. The endpoint is a small handler of its own on the routes of the
+  `http-server` provider, so it plugs into the express and fastify providers of
+  leyyo/server-mono alike. graphql-http was planned, but the providers already read the body,
+  and it would run graphql-js itself, around the runtime (2026-11-06, while writing the endpoint). Not Yoga, Mercurius or Apollo Server: their plugins and contexts repeat what the DI,
   middleware and ASL of `@leyyo/core` already do.
 
 ### Middleware and context (2026-11-06)

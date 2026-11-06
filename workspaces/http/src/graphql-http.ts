@@ -1,0 +1,192 @@
+import { asl, correlation, DeveloperError, provider } from '@leyyo/core';
+import { joinPath } from '@leyyo/common-http';
+import type { GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
+import {
+  HTTP_REQUEST,
+  HttpServerProvider,
+  type HttpProviderRoute,
+  type HttpReply,
+  type HttpRequest,
+} from '@leyyo/server';
+import { getOperationAST, parse, type ExecutionResult } from 'graphql';
+
+/** Options of `graphqlHttp.mount`. */
+export interface GraphqlHttpOptions {
+  /** The path below the context path; `/graphql` by default. */
+  readonly path?: string;
+}
+
+/** Serves a GraphQL runtime over HTTP (GraphQL over HTTP: `POST` and `GET` with JSON). */
+export interface GraphqlHttp {
+  /**
+   * Adds the endpoint to the attached HTTP server, before it listens: `POST` for every operation,
+   * `GET` for queries only, at the context path and `path` (`/orders-api/graphql`). Answers are
+   * `application/graphql-response+json`: 200 with `data`, else the status of the first error
+   * (400 for a request GraphQL cannot run); `application/json` with 200 for a client that asks
+   * only for that.
+   * @throws {DeveloperError} `leyyo.graphql.no-server` when no HTTP server is attached.
+   */
+  mount(runtime: GraphqlRuntime, options?: GraphqlHttpOptions): readonly HttpProviderRoute[];
+}
+
+const GRAPHQL_MEDIA = 'application/graphql-response+json; charset=utf-8';
+const JSON_MEDIA = 'application/json; charset=utf-8';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** A request GraphQL cannot run, before any operation starts. */
+interface Refusal {
+  readonly status: number;
+  readonly message: string;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+class GraphqlHttpImpl implements GraphqlHttp {
+  mount(runtime: GraphqlRuntime, options: GraphqlHttpOptions = {}): readonly HttpProviderRoute[] {
+    const server = provider.find(HttpServerProvider);
+    if (server === undefined) {
+      throw new DeveloperError(
+        'leyyo.graphql.no-server',
+        'graphqlHttp.mount needs an HTTP server; attach one first, e.g. FastifyProvider.create().attach()',
+      );
+    }
+    const path = joinPath(server.contextPath, options.path ?? '/graphql');
+    const routes: HttpProviderRoute[] = (['POST', 'GET'] as const).map((method) => ({
+      method,
+      path,
+      handle: (request) => this._handle(runtime, request),
+    }));
+    for (const route of routes) {
+      server.addRoute(route);
+    }
+    return routes;
+  }
+
+  private async _handle(runtime: GraphqlRuntime, request: HttpRequest): Promise<HttpReply> {
+    const isLegacy = this._isLegacy(request.headers['accept']);
+    const read = this._read(request);
+    if ('status' in read) {
+      return this._reply(
+        read.status,
+        { errors: [{ message: read.message }] },
+        isLegacy,
+        read.headers ?? {},
+      );
+    }
+    const headers: Record<string, string> = {};
+    const result = await runtime.execute(read, (ctx) => {
+      const given = correlation.fromHeaders(request.headers);
+      if (given !== undefined) {
+        asl.setCorrelationId(given);
+      }
+      correlation.toHeaders(headers);
+      ctx.set(HTTP_REQUEST, request);
+    });
+    // A client of application/json reads the errors of an operation from the body, never from
+    // the status.
+    return this._reply(isLegacy ? 200 : this._statusOf(result), result, isLegacy, headers);
+  }
+
+  /** The operation of the request, or why it cannot run. */
+  private _read(request: HttpRequest): GraphqlRequest | Refusal {
+    const fields: Record<string, unknown> =
+      request.method === 'GET'
+        ? this._fromQuery(request.query)
+        : isRecord(request.body)
+          ? request.body
+          : {};
+    const { query, variables, operationName } = fields;
+    if (typeof query !== 'string' || query === '') {
+      return { status: 400, message: 'The request needs a query' };
+    }
+    if (variables !== undefined && variables !== null && !isRecord(variables)) {
+      return { status: 400, message: 'The variables must be an object' };
+    }
+    if (
+      operationName !== undefined &&
+      operationName !== null &&
+      typeof operationName !== 'string'
+    ) {
+      return { status: 400, message: 'The operation name must be a string' };
+    }
+    const operation = {
+      query,
+      ...(isRecord(variables) ? { variables } : {}),
+      ...(typeof operationName === 'string' ? { operationName } : {}),
+    };
+    if (request.method === 'GET' && this._isMutation(operation)) {
+      return {
+        status: 405,
+        message: 'A mutation is sent with POST',
+        headers: { Allow: 'POST' },
+      };
+    }
+    return operation;
+  }
+
+  /** The fields of a `GET`: `query`, `operationName` and `variables` (JSON text). */
+  private _fromQuery(
+    query: Readonly<Record<string, string | readonly string[]>>,
+  ): Record<string, unknown> {
+    const one = (name: string): string | undefined => {
+      const value = query[name];
+      return typeof value === 'string' ? value : value?.[0];
+    };
+    const variables = one('variables');
+    let parsed: unknown = undefined;
+    if (variables !== undefined) {
+      try {
+        parsed = JSON.parse(variables) as unknown;
+      } catch {
+        // Not JSON: refused as variables that are not an object.
+        parsed = variables;
+      }
+    }
+    return { query: one('query'), operationName: one('operationName'), variables: parsed };
+  }
+
+  /** Whether a `GET` asks for a mutation; a query that does not parse is left to the runtime. */
+  private _isMutation(request: GraphqlRequest): boolean {
+    try {
+      const operation = getOperationAST(parse(request.query), request.operationName);
+      return operation?.operation === 'mutation';
+    } catch {
+      return false;
+    }
+  }
+
+  /** Whether the client asks only for `application/json`, the media type before GraphQL over HTTP. */
+  private _isLegacy(accept: string | undefined): boolean {
+    if (accept === undefined || accept.includes('application/graphql-response+json')) {
+      return false;
+    }
+    return accept.includes('application/json') && !accept.includes('*/*');
+  }
+
+  /** 200 with `data`; without it the status of the first error, or 400. */
+  private _statusOf(result: ExecutionResult): number {
+    if (result.data !== undefined && result.data !== null) {
+      return 200;
+    }
+    const status = result.errors?.[0]?.extensions['status'];
+    return typeof status === 'number' ? status : 400;
+  }
+
+  private _reply(
+    status: number,
+    body: unknown,
+    isLegacy: boolean,
+    headers: Readonly<Record<string, string>>,
+  ): HttpReply {
+    return {
+      status,
+      headers,
+      body: JSON.stringify(body),
+      contentType: isLegacy ? JSON_MEDIA : GRAPHQL_MEDIA,
+    };
+  }
+}
+
+/** Serves a GraphQL runtime over the HTTP server. */
+export const graphqlHttp: GraphqlHttp = new GraphqlHttpImpl();

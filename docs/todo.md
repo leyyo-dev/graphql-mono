@@ -8,9 +8,12 @@ None now; the engine, the middleware level and the context are decided in `docs/
 
 ## @leyyo/graphql
 
-- Schema (code-first SDL) from the `@Input` and `@Output` DTOs: `input` and `type`, mapped types
-  (`PartialType`, `PickType`, ...), views (`@Expose`, `@Exclude`).
-- Scalars: `DateTime` (UTC ISO), `JSON`, `Url`, `Email`.
+- Done: `schemaBuilder.build(resolvers)`, a graphql-js schema from the resolvers and their DTOs:
+  `Query`, `Mutation`, object and input types, enums, `DateTime` and `JSON`, field resolvers,
+  the names of `docs/design.md` ("Schema names").
+- Schema, still open: views (`@Expose`, one type per view: `OrderAdmin`); the `graphql` parts of
+  validators and pipes (descriptions, directives); pipes that change a type (the wire type of
+  inputs); descriptions from `@Doc` / texts.
 - Literals and string enums as GraphQL enums through `graphqlEnum` (`docs/design.md`; the tool
   itself is done, with `UnknownEnumNameError`).
 - Done: the `resolver` stereotype, `@GraphqlResolver`, `@GraphqlQuery`, `@GraphqlMutation`,

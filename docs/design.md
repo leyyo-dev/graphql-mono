@@ -5,6 +5,35 @@ middleware (enrichers, checks, interceptors, security) in the `graphql` context.
 
 ## Decisions
 
+### Schema names (2026-11-06)
+
+GraphQL names have no dots, so every type of the schema gets a short name. A name never fails
+the build: the FQNs stay the identity, and a short name already taken by another type gets a
+number of at least three digits from a counter that starts at `001` and goes up with every clash
+of the schema (`Order`, then `Order001`; a later clash `Customer002`), in the order the builder
+meets the types. This holds for every rule below.
+
+1. A DTO class: the last segment of its FQN (its class name without one), without a trailing
+   `Dto`: `shop.order.OrderDto` → `Order`.
+2. A DTO used as input (arguments) is a GraphQL input type of its own: the name and `Input`:
+   `OrderInput`.
+3. A generic class: the names of its arguments, then its own: `Pair<CustomerDto>` →
+   `CustomerPair`, `HttpList<OrderDto>` → `OrderHttpList`. When an argument has no name (a union,
+   a tuple, a literal, an inline type), the type is `Generics001`, `Generics002`, ... (a counter of
+   its own)
+4. A literal or enum: the last segment of its FQN: `leyyo.scheduler.RunStatus` → `RunStatus`;
+   its values through `graphqlEnum`.
+5. Views: the default view is the type's own name; another view adds its name in PascalCase:
+   `OrderAdmin`. (Not built yet: the first builder sends the default view only.)
+6. `Map`, `Record`, `object`, `unknown` and unions of several types are the `JSON` scalar.
+7. Arguments: the fields of the `@Input` DTO are the arguments of the field
+   (`orders(status: RunStatus, limit: Int)`); nested objects are input types. An input that is
+   not a DTO is one argument, `input`.
+8. Scalars: `string`, `text` → `String`; `integer` → `Int`; `number` → `Float`; `boolean` →
+   `Boolean`; `date` → `DateTime` (ISO 8601 in UTC). Other registered types by their JSON Schema
+   type (`Url`, `Email` → `String`).
+9. Nullability: a type without `undefined` is non-null (`!`); `T | undefined` is nullable.
+
 ### Resolvers (2026-11-06)
 
 - Every decorator carries the `Graphql` prefix, like `@HttpApi`: `@leyyo/common-http` already

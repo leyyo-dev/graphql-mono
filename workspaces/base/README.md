@@ -58,6 +58,20 @@ The field name is the method name unless given (`@GraphqlQuery('order')`). `@Gra
 resolves a field of the resolver's type. Arguments and results go through the same input
 pipeline, middleware and output cast as an HTTP route.
 
+## Schema
+
+```ts
+import { printSchema } from 'graphql';
+import { schemaBuilder } from '@leyyo/graphql';
+
+const schema = schemaBuilder.build([OrderResolver, CustomerResolver]);
+printSchema(schema);
+```
+
+Types are named after the last segment of their FQN without `Dto` (`shop.order.OrderDto` →
+`Order`), inputs with `Input`, generics after their arguments (`Page<OrderDto>` → `OrderPage`). A
+name taken by another type gets a number from a counter of the schema (`Order001`).
+
 ## Enum names
 
 GraphQL enum values must be names, so the kebab-case values of literals and string enums are

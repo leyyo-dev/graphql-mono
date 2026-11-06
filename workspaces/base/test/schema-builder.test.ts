@@ -1,0 +1,263 @@
+import { describe, expect, it } from 'vitest';
+import {
+  defineLiteral,
+  DeveloperError,
+  Dto,
+  Exclude,
+  Field,
+  generic,
+  Input,
+  Output,
+  setFqn,
+} from '@leyyo/core';
+import { printSchema } from 'graphql';
+import {
+  GraphqlField,
+  GraphqlMutation,
+  GraphqlQuery,
+  GraphqlResolver,
+  schemaBuilder,
+} from '@leyyo/graphql';
+
+// samet-define:literal
+const ITEMS = ['pending', 'in-progress', '2fa'] as const;
+type OrderStatus = (typeof ITEMS)[number];
+const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;
+defineLiteral(OrderStatusItems, 'shop.order.OrderStatus');
+
+class CustomerDto {
+  @Field('string') name!: string;
+}
+setFqn(CustomerDto, 'shop.order.CustomerDto');
+
+class OrderDto {
+  @Field('integer') id!: number;
+  @Field('shop.order.OrderStatus') status!: OrderStatus;
+  @Field('number | undefined') total?: number;
+  @Field('date') createdAt!: Date;
+  @Field('string[]') tags!: string[];
+  @Field(CustomerDto) customer!: CustomerDto;
+  @Field('Record<string, string>') meta!: Record<string, string>;
+  @Exclude() @Field('string') secret!: string;
+}
+setFqn(OrderDto, 'shop.order.OrderDto');
+
+class OrderFilterDto {
+  @Field('shop.order.OrderStatus | undefined') status?: OrderStatus;
+  @Field('integer') limit!: number;
+}
+setFqn(OrderFilterDto, 'shop.order.OrderFilterDto');
+
+class SaveOrderDto {
+  @Field(OrderDto) order!: OrderDto;
+}
+setFqn(SaveOrderDto, 'shop.order.SaveOrderDto');
+
+@Dto({ params: ['T'] })
+class PageDto<T> {
+  @Field('T[]') items!: T[];
+  @Field('integer') total!: number;
+}
+setFqn(PageDto, 'shop.common.PageDto');
+
+@GraphqlResolver(OrderDto)
+class OrderResolver {
+  @GraphqlQuery()
+  @Input(OrderFilterDto)
+  @Output('shop.order.OrderDto[]')
+  orders(): OrderDto[] {
+    return [];
+  }
+
+  @GraphqlQuery()
+  @Output(generic(PageDto, OrderDto))
+  orderPage(): PageDto<OrderDto> {
+    return { items: [], total: 0 };
+  }
+
+  @GraphqlMutation()
+  @Input(SaveOrderDto)
+  @Output('shop.order.OrderDto | undefined')
+  saveOrder(): OrderDto | undefined {
+    return undefined;
+  }
+
+  @GraphqlField()
+  @Input('string')
+  @Output('boolean')
+  isLate(): boolean {
+    return false;
+  }
+}
+
+const sdl = printSchema(schemaBuilder.build([OrderResolver]));
+
+/** The block of one type in the SDL, e.g. `type Order { ... }`. */
+function block(head: string): string {
+  const start = sdl.indexOf(`${head} {`);
+  expect(start, head).toBeGreaterThanOrEqual(0);
+  return sdl.slice(start, sdl.indexOf('}', start) + 1);
+}
+
+describe('[5.1] schema', () => {
+  it('[5.1.1] makes Query and Mutation of the resolvers, arguments from the input fields', () => {
+    expect(block('type Query')).toBe(
+      [
+        'type Query {',
+        '  orders(status: OrderStatus, limit: Int!): [Order!]!',
+        '  orderPage: OrderPage!',
+        '}',
+      ].join('\n'),
+    );
+    expect(block('type Mutation')).toContain('saveOrder(order: OrderInput!): Order\n');
+  });
+
+  it('[5.1.2] names a DTO without Dto, as an input with Input', () => {
+    expect(block('type Order')).toContain('customer: Customer!');
+    expect(block('input OrderInput')).toContain('customer: CustomerInput!');
+    expect(block('input CustomerInput')).toContain('name: String!');
+  });
+
+  it('[5.1.3] maps scalars, lists, nullability and records', () => {
+    const order = block('type Order');
+    for (const line of [
+      'id: Int!',
+      'status: OrderStatus!',
+      'total: Float\n',
+      'createdAt: DateTime!',
+      'tags: [String!]!',
+      'meta: JSON!',
+    ]) {
+      expect(order).toContain(line);
+    }
+    expect(sdl).toContain('scalar DateTime');
+    expect(sdl).toContain('scalar JSON');
+  });
+
+  it('[5.1.4] makes literals enums with GraphQL names', () => {
+    expect(block('enum OrderStatus')).toBe(
+      ['enum OrderStatus {', '  PENDING', '  IN_PROGRESS', '  _2FA', '}'].join('\n'),
+    );
+  });
+
+  it('[5.1.5] leaves @Exclude fields out of output types, keeps them in input types', () => {
+    expect(block('type Order')).not.toContain('secret');
+    expect(block('input OrderInput')).toContain('secret: String!');
+  });
+
+  it('[5.1.6] names a generic type after its arguments', () => {
+    expect(block('type OrderPage')).toContain('items: [Order!]!');
+  });
+
+  it('[5.1.7] adds field resolvers to the type of their resolver', () => {
+    expect(block('type Order')).toContain('isLate(input: String!): Boolean!');
+  });
+});
+
+describe('[5.2] names', () => {
+  it('[5.2.1] numbers a clashing name from 001 up, one counter per schema', () => {
+    class ACustomerDto {
+      @Field('string') a!: string;
+    }
+    setFqn(ACustomerDto, 'shop.a.CustomerDto');
+    class BCustomerDto {
+      @Field('string') b!: string;
+    }
+    setFqn(BCustomerDto, 'shop.b.CustomerDto');
+    class AItemDto {
+      @Field('string') a!: string;
+    }
+    setFqn(AItemDto, 'shop.a.ItemDto');
+    class BItemDto {
+      @Field('string') b!: string;
+    }
+    setFqn(BItemDto, 'shop.b.ItemDto');
+    class CItemDto {
+      @Field('string') c!: string;
+    }
+    setFqn(CItemDto, 'shop.c.ItemDto');
+
+    @GraphqlResolver()
+    class ClashResolver {
+      @GraphqlQuery() @Output(ACustomerDto) a(): undefined {
+        return undefined;
+      }
+      @GraphqlQuery() @Output(BCustomerDto) b(): undefined {
+        return undefined;
+      }
+      @GraphqlQuery() @Output(AItemDto) c(): undefined {
+        return undefined;
+      }
+      @GraphqlQuery() @Output(BItemDto) d(): undefined {
+        return undefined;
+      }
+      @GraphqlQuery() @Output(CItemDto) e(): undefined {
+        return undefined;
+      }
+    }
+
+    const text = printSchema(schemaBuilder.build([ClashResolver]));
+    expect(text).toContain(
+      [
+        'type Query {',
+        '  a: Customer!',
+        '  b: Customer001!',
+        '  c: Item!',
+        '  d: Item002!',
+        '  e: Item003!',
+        '}',
+      ].join('\n'),
+    );
+  });
+
+  it('[5.2.2] names a generic with an unnamed argument Generics001', () => {
+    @GraphqlResolver()
+    class GenericResolver {
+      @GraphqlQuery()
+      @Output(generic(PageDto, 'string | integer'))
+      mixed(): undefined {
+        return undefined;
+      }
+    }
+
+    const text = printSchema(schemaBuilder.build([GenericResolver]));
+    expect(text).toContain('mixed: Generics001!');
+    expect(text).toContain('type Generics001 {\n  items: [JSON!]!');
+  });
+
+  it('[5.2.3] numbers a type that takes a reserved name', () => {
+    class QueryDto {
+      @Field('string') q!: string;
+    }
+    setFqn(QueryDto, 'shop.QueryDto');
+
+    @GraphqlResolver()
+    class ReservedResolver {
+      @GraphqlQuery() @Output(QueryDto) q(): undefined {
+        return undefined;
+      }
+    }
+
+    expect(printSchema(schemaBuilder.build([ReservedResolver]))).toContain('q: Query001!');
+  });
+});
+
+describe('[5.3] mistakes', () => {
+  it('[5.3.1] refuses resolvers without a query', () => {
+    @GraphqlResolver()
+    class MutationOnlyResolver {
+      @GraphqlMutation() run(): undefined {
+        return undefined;
+      }
+    }
+
+    let error: unknown;
+    try {
+      schemaBuilder.build([MutationOnlyResolver]);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(DeveloperError);
+    expect((error as DeveloperError).code).toBe('leyyo.graphql.no-query');
+  });
+});

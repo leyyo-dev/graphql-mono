@@ -12,8 +12,8 @@ None now; the engine, the middleware level and the context are decided in `docs/
   `Query`, `Mutation`, object and input types, enums, `DateTime` and `JSON`, field resolvers,
   the names of `docs/design.md` ("Schema names").
 - Done: views and field access: one type per DTO, fields left out at run time nullable.
-- Schema, still open: the `graphql` parts of validators and pipes (descriptions, directives);
-  pipes that change a type (the wire type of inputs); descriptions from `@Doc` / texts.
+- Done: rules, descriptions, deprecations and pipe defaults from the JSON Schema of `@leyyo/doc`.
+- Schema, still open: pipes that change a type (the wire type of inputs).
 - Literals and string enums as GraphQL enums through `graphqlEnum` (`docs/design.md`; the tool
   itself is done, with `UnknownEnumNameError`).
 - Done: the `resolver` stereotype, `@GraphqlResolver`, `@GraphqlQuery`, `@GraphqlMutation`,
@@ -39,8 +39,9 @@ None now; the engine, the middleware level and the context are decided in `docs/
 
 ## Elsewhere
 
-- leyyo/core and leyyo/rule-mono: validators and pipes give their `graphql` part, as they give
-  `json-schema` (leyyo/common-mono and leyyo/doc-mono `docs/todo.md`).
+- leyyo/common-mono, leyyo/doc-mono, leyyo/rule-mono: their `docs/todo.md` still plan `graphql`
+  named properties; the schema builder reads `json-schema` instead (`docs/design.md`, "Rules and
+  documents"), so those items are to be dropped there.
 - leyyo/entity-mono: `@leyyo/entity-graphql`, the standard queries and mutations of an entity.
 - leyyo/cli-mono: `leyyo list resolvers`, `leyyo generate resolver`; the SDL in the
   `leyyo-build` manifest and in leyyo/doc-mono.

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CanView,
   defineLiteral,
+  defineValidator,
   defineView,
   DeveloperError,
+  Email,
   Dto,
   Exclude,
   Expose,
@@ -14,6 +16,7 @@ import {
   setFqn,
 } from '@leyyo/core';
 import { HttpList, PageQuery } from '@leyyo/common-http';
+import { Deprecated, Description } from '@leyyo/doc';
 import { printSchema } from 'graphql';
 import {
   GraphqlField,
@@ -290,6 +293,64 @@ describe('[5.5] lists', () => {
       ),
     );
     expect(text).toContain('type HttpPagination {\n  limit: Int\n  offset: Int\n  total: Int');
+  });
+});
+
+describe('[5.6] rules and documents', () => {
+  it('[5.6.1] shows the rules, descriptions and deprecations of the JSON Schema', () => {
+    const Name = defineValidator({
+      fqn: 'schema_test.Name',
+      message: 'Must be a name',
+      check: () => undefined,
+      properties: { 'json-schema': () => ({ minLength: 3, maxLength: 50 }) },
+    });
+
+    @Description('A person who signs up')
+    class SignUpDto {
+      @Description('Shown to others') @Name() @Field('string') name!: string;
+      @Email() @Field('string') email!: string;
+      @Deprecated('Use email') @Field('string | undefined') login?: string;
+    }
+    setFqn(SignUpDto, 'schema_test.SignUpDto');
+
+    class PersonDto {
+      @Description('Shown to others') @Field('string') name!: string;
+      @Deprecated() @Field('string | undefined') nick?: string;
+    }
+    setFqn(PersonDto, 'schema_test.PersonDto');
+
+    @GraphqlResolver()
+    class PersonResolver {
+      @GraphqlQuery()
+      @Description('The signed-in person')
+      @Output(PersonDto)
+      me(): undefined {
+        return undefined;
+      }
+
+      @GraphqlMutation()
+      @Input(SignUpDto)
+      @Output(PersonDto)
+      signUp(): undefined {
+        return undefined;
+      }
+    }
+
+    const schema = schemaBuilder.build([PersonResolver]);
+    const text = printSchema(schema);
+    expect(text).toContain('  """The signed-in person"""\n  me: Person');
+    expect(text).toContain('  """Shown to others"""\n  name: String!');
+    expect(text).toContain('nick: String @deprecated');
+    expect(text).toContain(
+      '"""\n    Shown to others\n    \n    Length 3 to 50\n    """\n    name: String!',
+    );
+    expect(text).toContain('"""Format email"""\n    email: String!');
+    expect(text).toContain('login: String @deprecated(reason: "Use email")');
+    const args = schema.getMutationType()?.getFields()['signUp']?.args ?? [];
+    expect(args.find((a) => a.name === 'name')?.extensions['jsonSchema']).toMatchObject({
+      minLength: 3,
+      maxLength: 50,
+    });
   });
 });
 

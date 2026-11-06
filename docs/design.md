@@ -68,6 +68,20 @@ meets the types. This holds for every rule below.
   `@leyyo/app-bulk`) answers them like a controller's route. The gateway's bulk sends its
   entries over the network, so it reaches them anyway.
 
+### Rules and documents (2026-11-06)
+
+- Decided instead of `graphql` named properties on every validator and pipe (the plan in
+  leyyo/common-mono, leyyo/doc-mono and leyyo/rule-mono `docs/todo.md`): the schema builder
+  reads each field's JSON Schema from `@leyyo/doc` (`SchemaBuilder`, by side), which the rules
+  already give, so every rule that has a `json-schema` part shows in GraphQL too.
+- A field shows: its `@Description`, then a line of its rules in words (`Length 3 to 50;
+Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on fields and
+  arguments; the default of a pipe (`Default(...)`) as the default of an input; and its JSON
+  Schema under `extensions.jsonSchema` for tools. A type shows the `@Description` of its class,
+  a resolver field that of its method.
+- No directives (`@constraint(...)`): graphql-js does not print the directives of a schema made
+  in code. GraphQL checks none of the rules; the input pipeline does.
+
 ### Limits and introspection (2026-11-06)
 
 - `GraphqlConfig` (`GRAPHQL_*`), read for every operation (so a change at run time counts):

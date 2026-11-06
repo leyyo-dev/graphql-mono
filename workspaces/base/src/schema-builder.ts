@@ -30,11 +30,13 @@ import {
   type GraphQLFieldConfig,
   type GraphQLFieldConfigArgumentMap,
   type GraphQLFieldResolver,
+  type GraphQLInputFieldConfig,
   type GraphQLInputType,
   type GraphQLNamedType,
   type GraphQLOutputType,
   type GraphQLType,
 } from 'graphql';
+import { docOf, SchemaBuilder as JsonSchemaBuilder, type JsonSchema } from '@leyyo/doc';
 import { graphqlEnum } from './graphql-enum.ts';
 import { resolversOf, type GraphqlEndpoint } from './resolver.ts';
 
@@ -111,6 +113,12 @@ class SchemaBuild {
   private readonly _names = new Set<string>([...RESERVED, DATE_TIME.name, JSON_SCALAR.name]);
   private readonly _fields = new Map<AnyClass, GraphqlEndpoint[]>();
   private readonly _defaults = new Map<AnyClass, Readonly<Record<string, unknown>>>();
+  /** The JSON Schema of DTO fields, by side; pipes change a shape only on their own side. */
+  private readonly _json: Readonly<Record<Direction, JsonSchemaBuilder>> = {
+    input: new JsonSchemaBuilder({ direction: 'input' }),
+    output: new JsonSchemaBuilder({ direction: 'output' }),
+  };
+  private readonly _jsonFields = new Map<string, ReadonlyMap<string, JsonSchema>>();
   private _clashes = 0;
   private _generics = 0;
 
@@ -172,6 +180,9 @@ class SchemaBuild {
           ? JSON_SCALAR
           : (this._nullable(this._type(endpoint.result, 'output')) as GraphQLOutputType),
       args: this._args(endpoint.input),
+      ...this._docs(undefined, docOf(endpoint.host, endpoint.member).deprecated, {
+        description: docOf(endpoint.host, endpoint.member).description,
+      }),
       ...(this._options.resolve === undefined ? {} : { resolve: this._options.resolve(endpoint) }),
     };
   }
@@ -188,7 +199,7 @@ class SchemaBuild {
     return Object.fromEntries(
       this._specsOf(cls, node.args).map(({ spec, node: field }) => [
         spec.name,
-        this._inputField(cls, spec, field),
+        this._inputField(cls, node, spec, field),
       ]),
     );
   }
@@ -200,17 +211,114 @@ class SchemaBuild {
    */
   private _inputField(
     cls: AnyClass,
+    owner: TypeNode & { readonly kind: 'ref' },
     spec: FieldSpec,
     node: TypeNode,
-  ): { readonly type: GraphQLInputType; readonly default?: { readonly value: unknown } } {
+  ): GraphQLInputFieldConfig {
     const type = this._type(node, 'input') as GraphQLInputType;
-    const value = this._defaultsOf(cls)[spec.name];
+    const json = this._jsonOf(cls, owner, 'input', spec.name);
+    const docs = this._docs(json, docOf(cls, spec.name).deprecated);
+    // A class field initializer, or the default of a pipe (`Default(...)`).
+    const value = this._defaultsOf(cls)[spec.name] ?? json?.['default'];
     if (value === undefined) {
-      return { type };
+      return { type, ...docs };
     }
     return this._isLiteral(value)
-      ? { type, default: { value } }
-      : { type: this._nullable(type) as GraphQLInputType };
+      ? { type, default: { value }, ...docs }
+      : { type: this._nullable(type) as GraphQLInputType, ...docs };
+  }
+
+  /** The JSON Schema of a field of a DTO type, as `@leyyo/doc` builds it for documents. */
+  private _jsonOf(
+    cls: AnyClass,
+    owner: TypeNode & { readonly kind: 'ref' },
+    direction: Direction,
+    field: string,
+  ): JsonSchema | undefined {
+    const key = `${direction}:${formatType(owner)}`;
+    let fields = this._jsonFields.get(key);
+    if (fields === undefined) {
+      fields = new Map(
+        this._json[direction].fields(cls, owner.args).map((f) => [f.name, f.schema] as const),
+      );
+      this._jsonFields.set(key, fields);
+    }
+    return fields.get(field);
+  }
+
+  /**
+   * What GraphQL shows of a field's rules: its description with a line of its rules (`Length 3 to
+   * 50; format email`), its deprecation, and its JSON Schema under `extensions.jsonSchema` for
+   * tools. GraphQL itself checks none of them; the input pipeline does.
+   */
+  private _docs(
+    json: JsonSchema | undefined,
+    deprecated: string | true | undefined,
+    own: { readonly description?: string | undefined } = {},
+  ): {
+    readonly description?: string;
+    readonly deprecationReason?: string;
+    readonly extensions?: Readonly<Record<string, unknown>>;
+  } {
+    const text = typeof json?.['description'] === 'string' ? json['description'] : own.description;
+    const rules = json === undefined ? undefined : this._rulesText(json);
+    const description = [text, rules].filter((t) => t !== undefined && t !== '').join('\n\n');
+    return {
+      ...(description === '' ? {} : { description }),
+      ...(deprecated === undefined
+        ? {}
+        : { deprecationReason: deprecated === true ? 'No longer supported' : deprecated }),
+      ...(json === undefined ? {} : { extensions: { jsonSchema: json } }),
+    };
+  }
+
+  /** The rules of a JSON Schema in words: `Length 3 to 50; format email; each item: at most 9`. */
+  private _rulesText(json: JsonSchema): string | undefined {
+    const parts: string[] = [];
+    const range = (label: string, min: unknown, max: unknown): void => {
+      if (typeof min === 'number' && typeof max === 'number') {
+        parts.push(
+          min === max ? `${label} ${String(min)}` : `${label} ${String(min)} to ${String(max)}`,
+        );
+      } else if (typeof min === 'number') {
+        parts.push(`${label} at least ${String(min)}`);
+      } else if (typeof max === 'number') {
+        parts.push(`${label} at most ${String(max)}`);
+      }
+    };
+    range('Length', json['minLength'], json['maxLength']);
+    range('Value', json['minimum'], json['maximum']);
+    if (typeof json['exclusiveMinimum'] === 'number') {
+      parts.push(`Greater than ${String(json['exclusiveMinimum'])}`);
+    }
+    if (typeof json['exclusiveMaximum'] === 'number') {
+      parts.push(`Less than ${String(json['exclusiveMaximum'])}`);
+    }
+    if (typeof json['multipleOf'] === 'number') {
+      parts.push(`Multiple of ${String(json['multipleOf'])}`);
+    }
+    range('Items', json['minItems'], json['maxItems']);
+    if (json['uniqueItems'] === true) {
+      parts.push('Unique items');
+    }
+    if (typeof json['pattern'] === 'string') {
+      parts.push(`Pattern /${json['pattern']}/`);
+    }
+    const formats = [json, ...(Array.isArray(json['anyOf']) ? (json['anyOf'] as JsonSchema[]) : [])]
+      .map((s) => s['format'])
+      .filter((f): f is string => typeof f === 'string');
+    if (formats.length > 0) {
+      parts.push(`Format ${formats.join(' or ')}`);
+    }
+    const items = json['items'];
+    const inner =
+      typeof items === 'object' && items !== null
+        ? this._rulesText(items as JsonSchema)
+        : undefined;
+    if (inner !== undefined) {
+      parts.push(`each item: ${inner.charAt(0).toLowerCase()}${inner.slice(1)}`);
+    }
+    return parts.length === 0 ? undefined : parts.join('; ');
   }
 
   /** The values a new instance of the class has, by field: its defaults. */
@@ -374,16 +482,18 @@ class SchemaBuild {
       direction === 'input'
         ? new GraphQLInputObjectType({
             name,
+            ...this._typeDescription(cls),
             fields: () =>
               Object.fromEntries(
                 specs().map(({ spec, node: field }) => [
                   spec.name,
-                  this._inputField(cls, spec, field),
+                  this._inputField(cls, node, spec, field),
                 ]),
               ),
           })
         : new GraphQLObjectType({
             name,
+            ...this._typeDescription(cls),
             fields: () => ({
               ...Object.fromEntries(
                 specs()
@@ -397,6 +507,10 @@ class SchemaBuild {
                         type: (this._isDroppable(cls, spec)
                           ? this._nullable(type)
                           : type) as GraphQLOutputType,
+                        ...this._docs(
+                          this._jsonOf(cls, node, 'output', spec.name),
+                          docOf(cls, spec.name).deprecated,
+                        ),
                       },
                     ];
                   }),
@@ -422,6 +536,12 @@ class SchemaBuild {
     }
     const rules = fieldAccess.rulesOf(cls).get(spec.name);
     return rules !== undefined && (rules.allow.has('view') || rules.deny.has('view'));
+  }
+
+  /** The description of a DTO's type, from `@Description` on its class. */
+  private _typeDescription(cls: AnyClass): { readonly description?: string } {
+    const { description } = docOf(cls);
+    return description === undefined ? {} : { description };
   }
 
   /** The fields of a DTO class with the generic parameters bound to `args`. */

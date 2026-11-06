@@ -4,6 +4,7 @@ import {
   callLanguage,
   config,
   Container,
+  defineAslRules,
   defineEnricher,
   correlation,
   DeveloperError,
@@ -42,6 +43,11 @@ class NoteIdDto {
 }
 setFqn(NoteIdDto, 'http_test.NoteIdDto');
 
+/** A propagated context field, as a service declares one. */
+const noteTenant = defineAslRules<{ tenantId: string }>('http_test.Tenant', {
+  tenantId: { type: 'text', propagate: true },
+});
+
 const seenAgents: (string | undefined)[] = [];
 const seenInContext: boolean[] = [];
 
@@ -54,6 +60,12 @@ class NoteResolver {
     // The request stays in the handler contexts, out of the async local storage (ctx.6.2).
     seenInContext.push(asl.find(HTTP_REQUEST) !== undefined);
     return 'hi';
+  }
+
+  @GraphqlQuery()
+  @Output('string')
+  tenant(): string {
+    return noteTenant.tenantId ?? '';
   }
 
   @GraphqlQuery()
@@ -247,5 +259,17 @@ describe('[2.3] lifecycle', () => {
       error = e;
     }
     expect((error as DeveloperError).code).toBe('leyyo.graphql.no-server');
+  });
+});
+
+describe('[2.4] propagation', () => {
+  it('[2.4.1] the fields of the baggage header are set in the operation context', async () => {
+    const reply = await server().inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      headers: { baggage: 'http_test.Tenant.tenantId=%22t-4%22' },
+      body: { query: '{ tenant }' },
+    });
+    expect(bodyOf(reply)).toEqual({ data: { tenant: 't-4' } });
   });
 });

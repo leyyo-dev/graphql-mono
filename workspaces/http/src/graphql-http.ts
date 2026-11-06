@@ -1,4 +1,12 @@
-import { asl, callLanguage, correlation, errorTexts, provider, setupError } from '@leyyo/core';
+import {
+  asl,
+  callLanguage,
+  correlation,
+  errorTexts,
+  propagation,
+  provider,
+  setupError,
+} from '@leyyo/core';
 import { joinPath } from '@leyyo/common-http';
 import type { GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
 import {
@@ -86,6 +94,8 @@ class GraphqlHttpImpl implements GraphqlHttp {
         asl.setCorrelationId(given);
       }
       correlation.toHeaders(headers);
+      // The fields the caller propagated (W3C baggage), through their rules.
+      propagation.fromHeaders(request.headers);
     }, [[HTTP_REQUEST, request]]);
     const language = languageOf();
     if (result.errors !== undefined && errorTexts.source !== undefined && language !== undefined) {

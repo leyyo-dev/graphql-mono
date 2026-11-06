@@ -67,6 +67,22 @@ meets the types. This holds for every rule below.
   (the service's own bulk, `@leyyo/app-bulk`) does not see them yet. The gateway's bulk sends
   its entries over the network, so it is not affected.
 
+### Limits and introspection (2026-11-06)
+
+- `GraphqlConfig` (`GRAPHQL_*`), read for every operation (so a change at run time counts):
+  | Setting                                                          | Env                     | Default                                             |
+  | ---------------------------------------------------------------- | ----------------------- | --------------------------------------------------- |
+  | deepest nesting of fields                                        | `GRAPHQL_MAX_DEPTH`     | `10`                                                |
+  | most fields of an operation, fragments expanded, aliases counted | `GRAPHQL_MAX_FIELDS`    | `500`                                               |
+  | introspection (`__schema`, `__type`)                             | `GRAPHQL_INTROSPECTION` | off when `DEPLOY_ENV` is `production`, on elsewhere |
+- The check runs after validation and before any middleware or resolver; a refused operation
+  has no `data` (400 over HTTP): `QueryTooDeepError` (`depth`, `maxDepth`),
+  `QueryTooLargeError` (`fields`, `maxFields`), `IntrospectionOffError`.
+- The schema's own fields are not counted, so a client's introspection query fits the limits;
+  `__typename` is always allowed.
+- An operation reads the config, so it needs the config loaded: the lifecycle does it at its
+  `config` stage; tests load it (`config.load(...)`).
+
 ### Batch fields (2026-11-06)
 
 - N+1 is solved in the executor, not in resolvers: `@GraphqlField({ isBatch: true })` is called

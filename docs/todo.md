@@ -27,7 +27,8 @@ None now; the engine, the middleware level and the context are decided in `docs/
   instead of DataLoader; repositories plug in with `getMany` from the resolver.
 - Done: lists with `PageQuery` and `HttpList<T>` of `@leyyo/common-http`; input defaults.
   `FilterRequest` comes with `@leyyo/entity-graphql`.
-- Limits: query depth and complexity; introspection off in production.
+- Done: limits and introspection (`GraphqlConfig`: `GRAPHQL_MAX_DEPTH`, `GRAPHQL_MAX_FIELDS`,
+  `GRAPHQL_INTROSPECTION`).
 
 ## @leyyo/graphql-http
 
@@ -35,7 +36,7 @@ None now; the engine, the middleware level and the context are decided in `docs/
   HTTP statuses and media types, the correlation id, `HTTP_REQUEST`.
 - Done: `GraphqlHttpHost`, mounting every resolver at `/graphql` at bootstrap.
 - Still open: the service's own bulk (`httpServer.dispatch` does not see the route); localized
-  error texts (`callLanguage`); introspection off in production.
+  error texts (`callLanguage`).
 
 ## Elsewhere
 

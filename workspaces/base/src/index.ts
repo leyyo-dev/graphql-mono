@@ -1,5 +1,6 @@
 import './guard.ts';
 
+export { GraphqlConfig } from './config/graphql.config.ts';
 export {
   graphqlEngine,
   type GraphqlEngine,
@@ -21,4 +22,7 @@ export {
   type GraphqlOperationOptions,
 } from './resolver.ts';
 export { schemaBuilder, type SchemaBuilder, type SchemaBuildOptions } from './schema-builder.ts';
+export { IntrospectionOffError } from './introspection-off.error.ts';
+export { QueryTooDeepError } from './query-too-deep.error.ts';
+export { QueryTooLargeError } from './query-too-large.error.ts';
 export { UnknownEnumNameError } from './unknown-enum-name.error.ts';

@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   asl,
   BaseError,
+  config,
   Container,
   defineCheck,
   defineEnricher,
@@ -20,6 +21,7 @@ import {
   setFqn,
   token,
   type AnyClass,
+  type ConfigSource,
   type HandlerContext,
 } from '@leyyo/core';
 import { HttpList, PageQuery } from '@leyyo/common-http';
@@ -214,6 +216,24 @@ function runtime(...middleware: ('identify' | 'guard' | 'input')[]): GraphqlRunt
   });
 }
 
+function load(values: Record<string, unknown>): void {
+  const source: ConfigSource = {
+    name: 'test',
+    keys: () => Object.keys(values),
+    get: (key) => values[key],
+  };
+  config.load({ sources: [source] });
+}
+
+// Operations read GraphqlConfig, which the lifecycle loads in a service.
+beforeEach(() => {
+  load({});
+});
+
+afterEach(() => {
+  config.$testReset();
+});
+
 describe('[6.1] operations', () => {
   it('[6.1.1] runs a query: enum names, ISO times and field resolvers with their parent', async () => {
     const result = await runtime().execute({ query: '{ tasks { id status dueAt label } }' });
@@ -358,5 +378,56 @@ describe('[6.2] mistakes', () => {
     }
     expect(error).toBeInstanceOf(DeveloperError);
     expect((error as DeveloperError).code).toBe('leyyo.graphql.app-input-check');
+  });
+});
+
+describe('[6.3] limits', () => {
+  it('[6.3.1] refuses an operation deeper than GRAPHQL_MAX_DEPTH before it runs', async () => {
+    load({ GRAPHQL_MAX_DEPTH: '1' });
+    calls.length = 0;
+    const result = await runtime('identify').execute({ query: '{ tasks { id } }' });
+    expect(result.data).toBeUndefined();
+    expect(result.errors?.[0]?.extensions).toMatchObject({
+      name: 'QueryTooDeepError',
+      status: 400,
+      params: { depth: 2, maxDepth: 1 },
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('[6.3.2] counts the fields of fragments and aliases against GRAPHQL_MAX_FIELDS', async () => {
+    load({ GRAPHQL_MAX_FIELDS: '3' });
+    const result = await runtime().execute({
+      query: '{ a: health b: health ...More } fragment More on Query { c: health d: health }',
+    });
+    expect(result.errors?.[0]?.extensions).toMatchObject({
+      name: 'QueryTooLargeError',
+      params: { fields: 4, maxFields: 3 },
+    });
+    load({ GRAPHQL_MAX_FIELDS: '4' });
+    expect(
+      (await runtime().execute({ query: '{ a: health b: health c: health d: health }' })).data,
+    ).toEqual({ a: 'ok', b: 'ok', c: 'ok', d: 'ok' });
+  });
+
+  it('[6.3.3] answers introspection outside production and refuses it in production', async () => {
+    const query = '{ __schema { queryType { name } } __typename }';
+    load({ GRAPHQL_MAX_DEPTH: '1' });
+    expect((await runtime().execute({ query })).data).toEqual({
+      __schema: { queryType: { name: 'Query' } },
+      __typename: 'Query',
+    });
+    load({ DEPLOY_ENV: 'production' });
+    const refused = await runtime().execute({ query });
+    expect(refused.errors?.[0]?.extensions).toMatchObject({ name: 'IntrospectionOffError' });
+    expect((await runtime().execute({ query: '{ __typename }' })).data).toEqual({
+      __typename: 'Query',
+    });
+  });
+
+  it('[6.3.4] lets GRAPHQL_INTROSPECTION win over the environment', async () => {
+    load({ DEPLOY_ENV: 'production', GRAPHQL_INTROSPECTION: 'true' });
+    const result = await runtime().execute({ query: '{ __type(name: "Query") { name } }' });
+    expect(result.data).toEqual({ __type: { name: 'Query' } });
   });
 });

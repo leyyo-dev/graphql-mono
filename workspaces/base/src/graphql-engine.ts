@@ -1,6 +1,8 @@
 import {
   asl,
+  CommonConfig,
   compileHandler,
+  config,
   DeveloperError,
   HandlerContext,
   logger,
@@ -26,6 +28,10 @@ import {
   type OperationDefinitionNode,
   type SelectionSetNode,
 } from 'graphql';
+import { GraphqlConfig } from './config/graphql.config.ts';
+import { IntrospectionOffError } from './introspection-off.error.ts';
+import { QueryTooDeepError } from './query-too-deep.error.ts';
+import { QueryTooLargeError } from './query-too-large.error.ts';
 import { resolverClasses, resolversOf, type GraphqlEndpoint } from './resolver.ts';
 import { schemaBuilder } from './schema-builder.ts';
 
@@ -222,6 +228,14 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     if (operation === null || operation === undefined) {
       return { errors: [new GraphQLError('The request has no operation to run')] };
     }
+    try {
+      this._checkLimits(document, operation);
+    } catch (e) {
+      const refused = toErrorResult(e, asl.correlationId);
+      return {
+        errors: [refused.ok ? new GraphQLError('Internal error') : toGraphqlError(refused)],
+      };
+    }
     const kind = operation.operation;
     const isPublic = rootFieldsOf(document, operation).every(
       (name) => name.startsWith('__') || this._public.get(`${kind}:${name}`) === true,
@@ -271,6 +285,55 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         return { errors: [toGraphqlError(result)] };
       }
       return { errors: [new GraphQLError('Internal error')] };
+    }
+  }
+
+  /**
+   * Refuses an operation beyond the limits of `GraphqlConfig`, before anything runs: deeper
+   * than `maxDepth`, more fields than `maxFields` (fragments expanded, aliases counted), or asking
+   * for the schema while introspection is off. The schema's own fields (`__schema`, `__type`) are
+   * not counted, so a client's introspection query fits.
+   * @throws {QueryTooDeepError} {QueryTooLargeError} {IntrospectionOffError}
+   */
+  private _checkLimits(document: DocumentNode, operation: OperationDefinitionNode): void {
+    const { maxDepth, maxFields, introspection } = config.get(GraphqlConfig);
+    const isIntrospectionOn = introspection ?? config.get(CommonConfig).deployEnv !== 'production';
+    const fragments = new Map(
+      document.definitions.flatMap((d) =>
+        d.kind === 'FragmentDefinition' ? [[d.name.value, d.selectionSet] as const] : [],
+      ),
+    );
+    let fields = 0;
+    let depth = 0;
+    const walk = (set: SelectionSetNode, level: number): void => {
+      for (const selection of set.selections) {
+        if (selection.kind === 'InlineFragment') {
+          walk(selection.selectionSet, level);
+        } else if (selection.kind === 'FragmentSpread') {
+          // Validation refused fragment cycles before.
+          const fragment = fragments.get(selection.name.value);
+          if (fragment !== undefined) {
+            walk(fragment, level);
+          }
+        } else if (selection.name.value === '__schema' || selection.name.value === '__type') {
+          if (!isIntrospectionOn) {
+            throw new IntrospectionOffError();
+          }
+        } else {
+          fields++;
+          depth = Math.max(depth, level);
+          if (selection.selectionSet !== undefined) {
+            walk(selection.selectionSet, level + 1);
+          }
+        }
+      }
+    };
+    walk(operation.selectionSet, 1);
+    if (depth > maxDepth) {
+      throw new QueryTooDeepError({ depth, maxDepth });
+    }
+    if (fields > maxFields) {
+      throw new QueryTooLargeError({ fields, maxFields });
     }
   }
 

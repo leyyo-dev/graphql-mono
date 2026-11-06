@@ -100,6 +100,17 @@ customer(_input: unknown, ctx: HandlerContext): Promise<CustomerDto[]> {
 Called once for every order of the operation, not once per order; one result per parent, in
 their order.
 
+## Limits
+
+| Env                     | Default           |                             |
+| ----------------------- | ----------------- | --------------------------- |
+| `GRAPHQL_MAX_DEPTH`     | `10`              | deepest nesting of fields   |
+| `GRAPHQL_MAX_FIELDS`    | `500`             | most fields of an operation |
+| `GRAPHQL_INTROSPECTION` | off in production | `__schema` and `__type`     |
+
+An operation beyond them is refused before anything runs (`QueryTooDeepError`,
+`QueryTooLargeError`, `IntrospectionOffError`).
+
 ## Enum names
 
 GraphQL enum values must be names, so the kebab-case values of literals and string enums are

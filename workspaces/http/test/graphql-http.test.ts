@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  config,
   Container,
   correlation,
   DeveloperError,
@@ -11,6 +12,7 @@ import {
   provider,
   Registry,
   setFqn,
+  type ConfigSource,
   type HandlerContext,
 } from '@leyyo/core';
 import {
@@ -63,7 +65,14 @@ function server(): MemoryHttpProvider {
 
 const bodyOf = (reply: HttpReply): unknown => JSON.parse(reply.body as string);
 
+// Operations read GraphqlConfig, which the lifecycle loads in a service.
+beforeEach(() => {
+  const empty: ConfigSource = { name: 'test', keys: () => [], get: () => undefined };
+  config.load({ sources: [empty] });
+});
+
 afterEach(() => {
+  config.$testReset();
   correlation.$testReset();
   provider.$testClear('http-server');
 });

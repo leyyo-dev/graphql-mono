@@ -1,5 +1,8 @@
 {
   "leyyo.graphql.error": {
-    "UnknownEnumNameError": "{{name}} is not a value of the enum"
+    "UnknownEnumNameError": "{{name}} is not a value of the enum",
+    "QueryTooDeepError": "The operation is {{depth}} fields deep; at most {{maxDepth}} are allowed",
+    "QueryTooLargeError": "The operation asks for {{fields}} fields; at most {{maxFields}} are allowed",
+    "IntrospectionOffError": "Introspection is off"
   }
 }

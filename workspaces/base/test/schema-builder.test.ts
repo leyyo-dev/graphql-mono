@@ -13,6 +13,7 @@ import {
   Output,
   setFqn,
 } from '@leyyo/core';
+import { HttpList, PageQuery } from '@leyyo/common-http';
 import { printSchema } from 'graphql';
 import {
   GraphqlField,
@@ -266,6 +267,29 @@ describe('[5.4] views and field access', () => {
     expect(text).toContain(
       ['type Note {', '  title: String!', '  audit: String', '  salary: Int', '}'].join('\n'),
     );
+  });
+});
+
+describe('[5.5] lists', () => {
+  it('[5.5.1] serves a paged list of common-http, its paging arguments with their defaults', () => {
+    @GraphqlResolver()
+    class ListResolver {
+      @GraphqlQuery()
+      @Input(PageQuery)
+      @Output(generic(HttpList, OrderDto))
+      orderList(): undefined {
+        return undefined;
+      }
+    }
+
+    const text = printSchema(schemaBuilder.build([ListResolver]));
+    expect(text).toContain('orderList(limit: Int! = 20, offset: Int! = 0): OrderHttpList');
+    expect(text).toContain(
+      ['type OrderHttpList {', '  items: [Order!]!', '  pagination: HttpPagination!', '}'].join(
+        '\n',
+      ),
+    );
+    expect(text).toContain('type HttpPagination {\n  limit: Int\n  offset: Int\n  total: Int');
   });
 });
 

@@ -25,7 +25,8 @@ None now; the engine, the middleware level and the context are decided in `docs/
   the language of error texts (`callLanguage`) as in HTTP.
 - Done: batch field resolvers (`@GraphqlField({ isBatch: true })`, `graphqlEngine.parentsOf`)
   instead of DataLoader; repositories plug in with `getMany` from the resolver.
-- Lists (`pag`): the `{ items, pagination }` type and the `FilterRequest` input.
+- Done: lists with `PageQuery` and `HttpList<T>` of `@leyyo/common-http`; input defaults.
+  `FilterRequest` comes with `@leyyo/entity-graphql`.
 - Limits: query depth and complexity; introspection off in production.
 
 ## @leyyo/graphql-http

@@ -40,6 +40,13 @@ meets the types. This holds for every rule below.
    A field with a resolver (`@GraphqlQuery`, `@GraphqlMutation`, `@GraphqlField`) is nullable at
    its top: its call can fail on its own, and its error then nulls only that field, so the rest
    of the answer stays (partial results).
+10. Defaults: an input field with a default (a class field initializer, `limit = 20`) may be left
+    out: it carries the default (`limit: Int! = 20`) when GraphQL can write it (text, number,
+    boolean, a list of them), and is nullable otherwise; the input pipeline sets it.
+11. Lists follow `pag` with the DTOs of `@leyyo/common-http`: `@Input(PageQuery)` gives
+    `limit` and `offset` with their defaults, `@Output(generic(HttpList, OrderDto))` the
+    `{ items, pagination }` type (`OrderHttpList`, `HttpPagination`). The filter body
+    (`FilterRequest`) comes with the entity package (leyyo/entity-mono).
 
 ### HTTP endpoint (2026-11-06)
 

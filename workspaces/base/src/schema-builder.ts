@@ -110,6 +110,7 @@ class SchemaBuild {
   private readonly _types = new Map<string, GraphQLNamedType>();
   private readonly _names = new Set<string>([...RESERVED, DATE_TIME.name, JSON_SCALAR.name]);
   private readonly _fields = new Map<AnyClass, GraphqlEndpoint[]>();
+  private readonly _defaults = new Map<AnyClass, Readonly<Record<string, unknown>>>();
   private _clashes = 0;
   private _generics = 0;
 
@@ -187,9 +188,52 @@ class SchemaBuild {
     return Object.fromEntries(
       this._specsOf(cls, node.args).map(({ spec, node: field }) => [
         spec.name,
-        { type: this._type(field, 'input') as GraphQLInputType },
+        this._inputField(cls, spec, field),
       ]),
     );
+  }
+
+  /**
+   * An input field or argument: a field with a default (a class field initializer, e.g.
+   * `limit = 20`) may be left out, so it carries the default when GraphQL can write it, and is
+   * nullable otherwise; the input pipeline sets it.
+   */
+  private _inputField(
+    cls: AnyClass,
+    spec: FieldSpec,
+    node: TypeNode,
+  ): { readonly type: GraphQLInputType; readonly default?: { readonly value: unknown } } {
+    const type = this._type(node, 'input') as GraphQLInputType;
+    const value = this._defaultsOf(cls)[spec.name];
+    if (value === undefined) {
+      return { type };
+    }
+    return this._isLiteral(value)
+      ? { type, default: { value } }
+      : { type: this._nullable(type) as GraphQLInputType };
+  }
+
+  /** The values a new instance of the class has, by field: its defaults. */
+  private _defaultsOf(cls: AnyClass): Readonly<Record<string, unknown>> {
+    let known = this._defaults.get(cls);
+    if (known === undefined) {
+      try {
+        known = { ...(new (cls as unknown as new () => object)() as Record<string, unknown>) };
+      } catch {
+        // A class that needs constructor arguments has no defaults to read.
+        known = {};
+      }
+      this._defaults.set(cls, known);
+    }
+    return known;
+  }
+
+  /** Whether GraphQL can write the value as a default: a text, number, boolean or a list of them. */
+  private _isLiteral(value: unknown): boolean {
+    if (Array.isArray(value)) {
+      return value.every((i) => this._isLiteral(i));
+    }
+    return ['string', 'number', 'boolean'].includes(typeof value);
   }
 
   /** The type without its outer non-null. */
@@ -334,7 +378,7 @@ class SchemaBuild {
               Object.fromEntries(
                 specs().map(({ spec, node: field }) => [
                   spec.name,
-                  { type: this._type(field, 'input') as GraphQLInputType },
+                  this._inputField(cls, spec, field),
                 ]),
               ),
           })

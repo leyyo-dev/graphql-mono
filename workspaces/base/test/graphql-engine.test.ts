@@ -7,6 +7,7 @@ import {
   defineEnricher,
   defineLiteral,
   defineView,
+  generic,
   DeveloperError,
   Expose,
   Field,
@@ -21,6 +22,7 @@ import {
   type AnyClass,
   type HandlerContext,
 } from '@leyyo/core';
+import { HttpList, PageQuery } from '@leyyo/common-http';
 import {
   graphqlEngine,
   GraphqlField,
@@ -130,6 +132,16 @@ class ProjectResolver {
     batchRuns++;
     const parents = (graphqlEngine.parentsOf(ctx) ?? []) as { id: number }[];
     return parents.map((p) => `${input.prefix}-${String(p.id)}`);
+  }
+
+  @GraphqlQuery()
+  @Input(PageQuery)
+  @Output(generic(HttpList, ProjectDto))
+  projectList(input: PageQuery): HttpList<ProjectDto> {
+    return {
+      items: [{ id: input.offset + 1 }],
+      pagination: { limit: input.limit, offset: input.offset, total: 9 },
+    };
   }
 
   @GraphqlField({ isBatch: true })
@@ -322,6 +334,17 @@ describe('[6.1] operations', () => {
     });
     expect(result.errors).toHaveLength(3);
     expect(result.errors?.[0]?.extensions).toMatchObject({ name: 'InternalError', status: 500 });
+  });
+  it('[6.1.14] runs a paged list with the default paging of its input', async () => {
+    const result = await runtime().execute({
+      query:
+        '{ first: projectList { items { id } pagination { limit offset total } } next: projectList(offset: 5) { items { id } } }',
+    });
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      first: { items: [{ id: 1 }], pagination: { limit: 20, offset: 0, total: 9 } },
+      next: { items: [{ id: 6 }] },
+    });
   });
 });
 

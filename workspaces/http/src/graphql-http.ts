@@ -1,4 +1,4 @@
-import { asl, correlation, provider, setupError } from '@leyyo/core';
+import { asl, callLanguage, correlation, errorTexts, provider, setupError } from '@leyyo/core';
 import { joinPath } from '@leyyo/common-http';
 import type { GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
 import {
@@ -77,7 +77,10 @@ class GraphqlHttpImpl implements GraphqlHttp {
       );
     }
     const headers: Record<string, string> = {};
+    // Read after the operation, in its context, where the middleware set the language.
+    let languageOf = (): string | undefined => undefined;
     const result = await runtime.execute(read, (ctx) => {
+      languageOf = asl.bind(() => callLanguage.value);
       const given = correlation.fromHeaders(request.headers);
       if (given !== undefined) {
         asl.setCorrelationId(given);
@@ -85,6 +88,10 @@ class GraphqlHttpImpl implements GraphqlHttp {
       correlation.toHeaders(headers);
       ctx.set(HTTP_REQUEST, request);
     });
+    const language = languageOf();
+    if (result.errors !== undefined && errorTexts.source !== undefined && language !== undefined) {
+      headers['Content-Language'] = language;
+    }
     // A client of application/json reads the errors of an operation from the body, never from
     // the status.
     return this._reply(isLegacy ? 200 : this._statusOf(result), result, isLegacy, headers);

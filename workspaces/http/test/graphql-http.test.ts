@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  callLanguage,
   config,
   Container,
   correlation,
   DeveloperError,
+  errorTexts,
   Field,
   Input,
   Lifecycle,
+  MapErrorTextSource,
+  NotFoundError,
   Output,
   PipelineSettings,
   provider,
@@ -47,6 +51,13 @@ class NoteResolver {
     return 'hi';
   }
 
+  @GraphqlQuery()
+  @Output('string')
+  missing(): string {
+    callLanguage.set('tr');
+    throw new NotFoundError({ entity: 'note', id: 9 });
+  }
+
   @GraphqlMutation()
   @Input(NoteIdDto)
   @Output('integer')
@@ -81,6 +92,8 @@ afterEach(() => {
   config.$testReset();
   correlation.$testReset();
   httpServer.$testReset();
+  errorTexts.$testReset();
+  callLanguage.$testReset();
   provider.$testClear('http-server');
 });
 
@@ -167,6 +180,18 @@ describe('[2.1] endpoint', () => {
       files: {},
     });
     expect(bodyOf(reply)).toEqual({ data: { hello: 'hi' } });
+  });
+  it("[2.1.8] sends Content-Language with errors in the call's language", async () => {
+    errorTexts.use(
+      new MapErrorTextSource({ tr: { NotFoundError: '{{entity}} {{id}} bulunamadı' } }),
+    );
+    const reply = await server().inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ missing }' },
+    });
+    expect(reply.headers['Content-Language']).toBe('tr');
+    expect(bodyOf(reply)).toMatchObject({ errors: [{ message: 'note 9 bulunamadı' }] });
   });
 });
 

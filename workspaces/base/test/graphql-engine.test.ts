@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   asl,
   BaseError,
+  callLanguage,
   config,
   Container,
   defineCheck,
@@ -10,10 +11,13 @@ import {
   defineView,
   generic,
   DeveloperError,
+  errorTexts,
   Expose,
   Field,
   ForbiddenError,
   Input,
+  MapErrorTextSource,
+  MultipleError,
   NotFoundError,
   Output,
   PipelineSettings,
@@ -172,6 +176,15 @@ class TaskResolver {
   @Output(TaskDto)
   task(input: TaskIdDto): TaskDto {
     throw new NotFoundError({ entity: 'task', id: input.id });
+  }
+
+  @GraphqlQuery()
+  @Output('string')
+  several(): string {
+    throw MultipleError.of([
+      new NotFoundError({ entity: 'task', id: 1 }),
+      new NotFoundError({ entity: 'task', id: 2 }),
+    ]);
   }
 
   @GraphqlQuery()
@@ -429,5 +442,38 @@ describe('[6.3] limits', () => {
     load({ DEPLOY_ENV: 'production', GRAPHQL_INTROSPECTION: 'true' });
     const result = await runtime().execute({ query: '{ __type(name: "Query") { name } }' });
     expect(result.data).toEqual({ __type: { name: 'Query' } });
+  });
+});
+
+describe('[6.4] error texts', () => {
+  afterEach(() => {
+    errorTexts.$testReset();
+    callLanguage.$testReset();
+  });
+
+  it("[6.4.1] answers an error in the call's language, the items of a multiple error too", async () => {
+    errorTexts.use(
+      new MapErrorTextSource({
+        tr: { NotFoundError: '{{entity}} {{id}} bulunamadı', MultipleError: 'Birden çok hata' },
+      }),
+    );
+    const result = await runtime().execute({ query: '{ task(id: 3) { id } several }' }, () => {
+      callLanguage.set('tr');
+    });
+    const [notFound, multiple] = result.errors ?? [];
+    expect(notFound?.message).toBe('task 3 bulunamadı');
+    expect(multiple?.message).toBe('Birden çok hata');
+    expect(multiple?.extensions['items']).toMatchObject([
+      { name: 'NotFoundError', message: 'task 1 bulunamadı' },
+      { name: 'NotFoundError', message: 'task 2 bulunamadı' },
+    ]);
+  });
+
+  it('[6.4.2] keeps the hidden message of a 5xx in every language', async () => {
+    errorTexts.use(new MapErrorTextSource({ tr: { InternalError: 'İç hata' } }));
+    const result = await runtime().execute({ query: '{ broken }' }, () => {
+      callLanguage.set('tr');
+    });
+    expect(result.errors?.[0]?.message).toBe('Internal error');
   });
 });

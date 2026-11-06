@@ -4,16 +4,20 @@ import {
   compileHandler,
   config,
   DeveloperError,
+  errorTexts,
   HandlerContext,
   logger,
+  MultipleError,
   pipeline as globalPipeline,
   PipelineSettings,
   registry,
   toErrorResult,
   type AnyClass,
+  type BaseError,
   type Container,
   type HandlerPlan,
   type HandlerResult,
+  type PublicError,
 } from '@leyyo/core';
 import {
   execute,
@@ -138,14 +142,35 @@ function rootFieldsOf(document: DocumentNode, operation: OperationDefinitionNode
   return names;
 }
 
-/** A failed result as a GraphQL error: the public error, never a code. */
+/** The items of a multiple error, their messages in the call's language. */
+function localizedItems(error: BaseError, items: readonly PublicError[]): PublicError[] {
+  return items.map((item, index) => {
+    const inner = error instanceof MultipleError ? error.items[index] : undefined;
+    if (inner === undefined) {
+      return item;
+    }
+    return {
+      ...item,
+      message: errorTexts.localize(inner),
+      ...(item.items === undefined ? {} : { items: localizedItems(inner, item.items) }),
+    };
+  });
+}
+
+/**
+ * A failed result as a GraphQL error: the public error, never a code. Its message (and the
+ * items' of a multiple error) is in the call's language (`errorTexts.localize`); a 5xx keeps
+ * its hidden message. Call it in the operation's context, where the middleware set the language.
+ */
 function toGraphqlError(result: HandlerResult & { readonly ok: false }): GraphQLError {
-  const { name, message, params, correlationId } = result.body;
-  return new GraphQLError(message, {
+  const { name, message, params, items, correlationId } = result.body;
+  const isHidden = result.status >= 500;
+  return new GraphQLError(isHidden ? message : errorTexts.localize(result.error), {
     extensions: {
       name,
       status: result.status,
       params,
+      ...(items === undefined || isHidden ? {} : { items: localizedItems(result.error, items) }),
       ...(correlationId === undefined ? {} : { correlationId }),
     },
   });

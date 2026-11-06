@@ -21,8 +21,7 @@ None now; the engine, the middleware level and the context are decided in `docs/
 - Done: `graphqlEngine.create` / `runtime.execute`: one `graphql` context per operation, the app's
   middleware once, resolvers through `compileHandler` with `joinScope`, errors as
   `extensions: { name, status, params }`, partial results, `parentOf` for field resolvers.
-- Execution, still open: `@Timeout` and durations per operation (each resolver has its own now);
-  the language of error texts (`callLanguage`) as in HTTP.
+- Execution, still open: `@Timeout` and durations per operation (each resolver has its own now).
 - Done: batch field resolvers (`@GraphqlField({ isBatch: true })`, `graphqlEngine.parentsOf`)
   instead of DataLoader; repositories plug in with `getMany` from the resolver.
 - Done: lists with `PageQuery` and `HttpList<T>` of `@leyyo/common-http`; input defaults.
@@ -36,7 +35,7 @@ None now; the engine, the middleware level and the context are decided in `docs/
   HTTP statuses and media types, the correlation id, `HTTP_REQUEST`.
 - Done: `GraphqlHttpHost`, mounting every resolver at `/graphql` at bootstrap.
 - Done: the service's own bulk: the routes go through `httpServer.addRoute`.
-- Still open: localized error texts (`callLanguage`).
+- Done: error texts in the call's language, `Content-Language` over HTTP.
 
 ## Elsewhere
 

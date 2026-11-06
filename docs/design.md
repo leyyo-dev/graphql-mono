@@ -123,6 +123,10 @@ meets the types. This holds for every rule below.
   `extensions: { name, status, params, correlationId }`, never a code; 5xx with `Internal error`
   and `InternalError` only. An app middleware that refuses ends the operation without `data`.
   Syntax and validation errors come from graphql-js as they are.
+- Error texts (as in HTTP): the message of an error, and of each item of a multiple error
+  (`extensions.items`), is in the call's language (`errorTexts.localize`, the language the
+  middleware set in the operation's context); a 5xx keeps `Internal error`. Over HTTP, an answer
+  with errors carries `Content-Language` when the process has error texts.
 
 ### Resolvers (2026-11-06)
 

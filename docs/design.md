@@ -201,8 +201,18 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   `@Query` / `@Mutation` and `@ResolveField` alike; only what is written on the resolver.
 - Plain properties (fields without a resolver) run no middleware; graphql-js's default resolver
   reads them.
-- One `graphql` context per operation; field resolvers run in it, never in a `fork` (a copy per
-  field is costly in long lists, and the per-request DataLoader needs one shared `memo`).
+- One `graphql` context per operation; each resolver call runs in an `asl.fork` of it (decided
+  again 2026-11-06 with the leyyo rule `ctx.9.5`, replacing "never in a fork"): the fork starts
+  with the operation's values (what the app's middleware wrote: claims, language) and writes its
+  own `field`; what a resolver sets stays in its fork. A batch field runs in one fork per batch.
+  The batches live in graphql-js's context value, not in the context's `memo`.
+- Call fields (`ctx.9`): `graphqlCall` (`leyyo.graphql.GraphqlCall`, kind `graphql`, never
+  `propagate`) holds `operationType` and `operationName`, written once per operation with
+  `setAll`, and `field` (`Query.orders`, `Order.customer`), written in the fork of each resolver
+  call.
+- The transport's big objects (the HTTP request) are not in the context (`ctx.6.2`): `execute`
+  takes them as `locals` and puts them with `setLocal` into the handler context of the operation
+  and of every resolver call.
 
 ### Callers (2026-11-06)
 

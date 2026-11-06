@@ -1,10 +1,12 @@
 import './guard.ts';
 
+export { graphqlCall, type GraphqlCallFields } from './calls.ts';
 export { GraphqlConfig } from './config/graphql.config.ts';
 export {
   graphqlEngine,
   type GraphqlEngine,
   type GraphqlEngineOptions,
+  type GraphqlLocal,
   type GraphqlRequest,
   type GraphqlRuntime,
 } from './graphql-engine.ts';

@@ -19,6 +19,7 @@ import {
   type HandlerPlan,
   type HandlerResult,
   type PublicError,
+  type Token,
 } from '@leyyo/core';
 import {
   execute,
@@ -29,10 +30,12 @@ import {
   type DocumentNode,
   type ExecutionResult,
   type GraphQLFieldResolver,
+  type GraphQLResolveInfo,
   type GraphQLSchema,
   type OperationDefinitionNode,
   type SelectionSetNode,
 } from 'graphql';
+import { graphqlCall } from './calls.ts';
 import { GraphqlConfig } from './config/graphql.config.ts';
 import { IntrospectionOffError } from './introspection-off.error.ts';
 import { QueryTooDeepError } from './query-too-deep.error.ts';
@@ -57,19 +60,25 @@ export interface GraphqlRequest {
   readonly operationName?: string;
 }
 
+/** A value of the transport for the handler contexts of an operation: a token and its value. */
+export type GraphqlLocal = readonly [Token<unknown>, unknown];
+
 /** The schema of a service and how to run operations on it; made once at startup. */
 export interface GraphqlRuntime {
   readonly schema: GraphQLSchema;
   /**
    * Runs one operation in its own `graphql` context: the app's enrichers and request checks once
    * (its security middleware left out when every root field is `@Public`), its interceptors
-   * around the operation, then each resolver with its own middleware in the same context. Never
-   * throws: errors are in `errors`, with `extensions: { name, status, params }`. `prepare` lets
-   * the transport put its own data into the context before the middleware runs.
+   * around the operation, then each resolver with its own middleware in a fork of that context.
+   * Never throws: errors are in `errors`, with `extensions: { name, status, params }`. `prepare`
+   * lets the transport put its own data into the context before the middleware runs; `locals`
+   * are put with `setLocal` into the handler context of the operation and of every resolver call
+   * (the request of the transport, which stays out of the context, `ctx.6.2`).
    */
   execute(
     request: GraphqlRequest,
     prepare?: (ctx: HandlerContext) => void,
+    locals?: readonly GraphqlLocal[],
   ): Promise<ExecutionResult>;
 }
 
@@ -97,7 +106,10 @@ export interface GraphqlEngine {
 
 /** The calls of a batch field waiting for one run: same field, same arguments. */
 interface Batch {
+  /** The field with its type, for the context of the run: `Order.customer`. */
+  readonly field: string;
   readonly args: unknown;
+  readonly locals: readonly GraphqlLocal[];
   readonly parents: unknown[];
   readonly waiters: { resolve(value: unknown): void; reject(error: unknown): void }[];
 }
@@ -106,6 +118,8 @@ interface Batch {
 interface OperationState {
   /** The open batches by plan, then by the JSON of their arguments. */
   readonly batches: Map<HandlerPlan, Map<string, Batch>>;
+  /** The values of the transport for every handler context (`execute`'s `locals`). */
+  readonly locals: readonly GraphqlLocal[];
 }
 
 /** The parent objects of the calls, kept per handler context (never in the shared context). */
@@ -232,13 +246,15 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   execute(
     request: GraphqlRequest,
     prepare?: (ctx: HandlerContext) => void,
+    locals: readonly GraphqlLocal[] = [],
   ): Promise<ExecutionResult> {
-    return asl.run(CONTEXT, () => this._operation(request, prepare));
+    return asl.run(CONTEXT, () => this._operation(request, prepare, locals));
   }
 
   private async _operation(
     request: GraphqlRequest,
     prepare: ((ctx: HandlerContext) => void) | undefined,
+    locals: readonly GraphqlLocal[],
   ): Promise<ExecutionResult> {
     let document: DocumentNode;
     try {
@@ -263,6 +279,10 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       };
     }
     const kind = operation.operation;
+    graphqlCall.setAll({
+      operationType: kind,
+      ...(operation.name === undefined ? {} : { operationName: operation.name.value }),
+    });
     const isPublic = rootFieldsOf(document, operation).every(
       (name) => name.startsWith('__') || this._public.get(`${kind}:${name}`) === true,
     );
@@ -277,12 +297,15 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         execute({
           schema: this.schema,
           document,
-          contextValue: { batches: new Map() } satisfies OperationState,
+          contextValue: { batches: new Map(), locals } satisfies OperationState,
           ...(request.variables === undefined ? {} : { variableValues: request.variables }),
           ...(request.operationName === undefined ? {} : { operationName: request.operationName }),
         }),
       );
     try {
+      for (const [key, value] of locals) {
+        ctx.setLocal(key, value);
+      }
       prepare?.(ctx);
       const app = this._appMiddleware(isPublic);
       for (const m of app.filter((i) => i.def.middlewareKind === 'enricher')) {
@@ -397,17 +420,30 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     );
   }
 
-  /** The resolve function of a resolver method: its plan, with the parent object for fields. */
+  /**
+   * The resolve function of a resolver method: its plan, in a fork of the operation's context
+   * (`ctx.9.5`) that writes its field, with the parent object for fields.
+   */
   private _resolver(plan: HandlerPlan): GraphQLFieldResolver<unknown, unknown> {
-    return async (source, args) => {
-      const result = await plan.invoke(args, (ctx) => {
-        this._parents.one.set(ctx, source);
+    return (source, args, context, info) =>
+      asl.fork(CONTEXT, async () => {
+        graphqlCall.set('field', this._fieldOf(info));
+        const result = await plan.invoke(args, (ctx) => {
+          for (const [key, value] of (context as OperationState).locals) {
+            ctx.setLocal(key, value);
+          }
+          this._parents.one.set(ctx, source);
+        });
+        if (!result.ok) {
+          throw toGraphqlError(result);
+        }
+        return result.body;
       });
-      if (!result.ok) {
-        throw toGraphqlError(result);
-      }
-      return result.body;
-    };
+  }
+
+  /** The field a resolver call resolves, with its type: `Query.orders`, `Order.customer`. */
+  private _fieldOf(info: GraphQLResolveInfo): string {
+    return `${info.parentType.name}.${info.fieldName}`;
   }
 
   /**
@@ -415,14 +451,20 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
    * then the plan runs once with all their parents and each call gets its item of the result.
    */
   private _batchResolver(plan: HandlerPlan): GraphQLFieldResolver<unknown, unknown> {
-    return (source, args, context) => {
-      const { batches } = context as OperationState;
+    return (source, args, context, info) => {
+      const { batches, locals } = context as OperationState;
       const key = JSON.stringify(args);
       const byArgs = batches.get(plan) ?? new Map<string, Batch>();
       batches.set(plan, byArgs);
       let batch = byArgs.get(key);
       if (batch === undefined) {
-        const open: Batch = { args, parents: [], waiters: [] };
+        const open: Batch = {
+          field: this._fieldOf(info),
+          args,
+          locals,
+          parents: [],
+          waiters: [],
+        };
         batch = open;
         byArgs.set(key, open);
         afterPass(() => {
@@ -438,8 +480,19 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     };
   }
 
-  private async _runBatch(plan: HandlerPlan, batch: Batch): Promise<void> {
+  /** Runs a batch in a fork of the operation's context that writes its field (`ctx.9.5`). */
+  private _runBatch(plan: HandlerPlan, batch: Batch): Promise<void> {
+    return asl.fork(CONTEXT, () => {
+      graphqlCall.set('field', batch.field);
+      return this._runBatchIn(plan, batch);
+    });
+  }
+
+  private async _runBatchIn(plan: HandlerPlan, batch: Batch): Promise<void> {
     const result = await plan.invoke(batch.args, (ctx) => {
+      for (const [key, value] of batch.locals) {
+        ctx.setLocal(key, value);
+      }
       this._parents.many.set(ctx, batch.parents);
     });
     if (!result.ok) {

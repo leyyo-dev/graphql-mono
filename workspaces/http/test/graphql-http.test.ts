@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  asl,
   callLanguage,
   config,
   Container,
+  defineEnricher,
   correlation,
   DeveloperError,
   errorTexts,
@@ -41,6 +43,7 @@ class NoteIdDto {
 setFqn(NoteIdDto, 'http_test.NoteIdDto');
 
 const seenAgents: (string | undefined)[] = [];
+const seenInContext: boolean[] = [];
 
 @GraphqlResolver()
 class NoteResolver {
@@ -48,13 +51,14 @@ class NoteResolver {
   @Output('string')
   hello(_input: unknown, ctx: HandlerContext): string {
     seenAgents.push(ctx.find(HTTP_REQUEST)?.headers['user-agent']);
+    // The request stays in the handler contexts, out of the async local storage (ctx.6.2).
+    seenInContext.push(asl.find(HTTP_REQUEST) !== undefined);
     return 'hi';
   }
 
   @GraphqlQuery()
   @Output('string')
   missing(): string {
-    callLanguage.set('tr');
     throw new NotFoundError({ entity: 'note', id: 9 });
   }
 
@@ -66,11 +70,17 @@ class NoteResolver {
   }
 }
 
-function runtime(): GraphqlRuntime {
+/** The language a caller middleware would read from the request, set for the operation. */
+const turkishDef = defineEnricher({ fqn: 'http_test.Turkish', contexts: ['graphql'] });
+turkishDef.setCallback(() => {
+  callLanguage.set('tr');
+});
+
+function runtime(settings = new PipelineSettings()): GraphqlRuntime {
   return graphqlEngine.create({
     resolvers: [NoteResolver],
     container: new Container({ classes: [NoteResolver] }),
-    pipeline: new PipelineSettings(),
+    pipeline: settings,
   });
 }
 
@@ -109,6 +119,7 @@ describe('[2.1] endpoint', () => {
     expect(reply.contentType).toBe('application/graphql-response+json; charset=utf-8');
     expect(bodyOf(reply)).toEqual({ data: { hello: 'hi' } });
     expect(seenAgents.at(-1)).toBe('test-agent');
+    expect(seenInContext.at(-1)).toBe(false);
   });
 
   it('[2.1.2] runs a mutation with variables', async () => {
@@ -181,11 +192,14 @@ describe('[2.1] endpoint', () => {
     });
     expect(bodyOf(reply)).toEqual({ data: { hello: 'hi' } });
   });
+
   it("[2.1.8] sends Content-Language with errors in the call's language", async () => {
     errorTexts.use(
       new MapErrorTextSource({ tr: { NotFoundError: '{{entity}} {{id}} bulunamadı' } }),
     );
-    const reply = await server().inject({
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    graphqlHttp.mount(runtime(new PipelineSettings().use(turkishDef)));
+    const reply = await memory.inject({
       method: 'POST',
       path: '/notes-api/graphql',
       body: { query: '{ missing }' },

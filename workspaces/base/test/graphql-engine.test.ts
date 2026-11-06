@@ -33,6 +33,7 @@ import {
 } from '@leyyo/core';
 import { HttpList, PageQuery } from '@leyyo/common-http';
 import {
+  graphqlCall,
   graphqlEngine,
   GraphqlField,
   GraphqlMutation,
@@ -155,6 +156,12 @@ class ProjectResolver {
 
   @GraphqlField({ isBatch: true })
   @Output('string[]')
+  fieldOf(_input: unknown, ctx: HandlerContext): string[] {
+    return (graphqlEngine.parentsOf(ctx) ?? []).map(() => graphqlCall.field ?? '');
+  }
+
+  @GraphqlField({ isBatch: true })
+  @Output('string[]')
   broken(): string[] {
     return ['only one'];
   }
@@ -188,6 +195,26 @@ class TaskResolver {
       new NotFoundError({ entity: 'task', id: 1 }),
       new NotFoundError({ entity: 'task', id: 2 }),
     ]);
+  }
+
+  @GraphqlQuery()
+  @Output('string')
+  callInfo(): string {
+    return [graphqlCall.operationType, graphqlCall.operationName, graphqlCall.field].join('|');
+  }
+
+  @GraphqlQuery()
+  @Output('string')
+  async slowA(): Promise<string> {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return graphqlCall.field ?? '';
+  }
+
+  @GraphqlQuery()
+  @Output('string')
+  async slowB(): Promise<string> {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return graphqlCall.field ?? '';
   }
 
   @GraphqlQuery()
@@ -520,5 +547,24 @@ describe('[6.5] durations and timeouts', () => {
     const result = await withSettings(settings).execute({ query: '{ slow }' });
     expect(result.data).toBeUndefined();
     expect(result.errors?.[0]?.extensions).toMatchObject({ name: 'InternalError', status: 504 });
+  });
+});
+
+describe('[6.6] call fields', () => {
+  it('[6.6.1] writes the operation once and the field of each resolver', async () => {
+    const result = await runtime().execute({ query: 'query Named { callInfo }' });
+    expect(result.data).toEqual({ callInfo: 'query|Named|Query.callInfo' });
+  });
+
+  it('[6.6.2] gives fields running at once a fork each, so they never see each other', async () => {
+    const result = await runtime().execute({ query: '{ slowA slowB }' });
+    expect(result.data).toEqual({ slowA: 'Query.slowA', slowB: 'Query.slowB' });
+  });
+
+  it('[6.6.3] writes the field of a batch in the fork of its run', async () => {
+    const result = await runtime().execute({ query: '{ projects { fieldOf } }' });
+    expect(result.data).toEqual({
+      projects: [1, 2, 3].map(() => ({ fieldOf: 'Project.fieldOf' })),
+    });
   });
 });

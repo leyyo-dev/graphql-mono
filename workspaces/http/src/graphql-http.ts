@@ -79,15 +79,14 @@ class GraphqlHttpImpl implements GraphqlHttp {
     const headers: Record<string, string> = {};
     // Read after the operation, in its context, where the middleware set the language.
     let languageOf = (): string | undefined => undefined;
-    const result = await runtime.execute(read, (ctx) => {
+    const result = await runtime.execute(read, () => {
       languageOf = asl.bind(() => callLanguage.value);
       const given = correlation.fromHeaders(request.headers);
       if (given !== undefined) {
         asl.setCorrelationId(given);
       }
       correlation.toHeaders(headers);
-      ctx.set(HTTP_REQUEST, request);
-    });
+    }, [[HTTP_REQUEST, request]]);
     const language = languageOf();
     if (result.errors !== undefined && errorTexts.source !== undefined && language !== undefined) {
       headers['Content-Language'] = language;

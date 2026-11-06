@@ -39,7 +39,8 @@ None now; the engine, the middleware level and the context are decided in `docs/
 
 ## Elsewhere
 
-- leyyo/entity-mono: `@leyyo/entity-graphql`, the standard queries and mutations of an entity.
+- leyyo/entity-mono: `@leyyo/entity-graphql`, the standard queries and mutations of an entity;
+  decided in `docs/design.md` ("Entity resolvers"), not built yet.
 - Done in leyyo/cli-mono 4.1.22: the manifest reads resolvers and their fields,
   `leyyo list resolvers`, `leyyo generate resolver [--type <Dto>]`.
 - leyyo/cli-mono, open: the SDL. The manifest is read without running anything, while the SDL is

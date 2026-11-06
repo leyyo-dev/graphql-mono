@@ -168,6 +168,21 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 - A field resolver reaches its parent object through the call's context (a token, with the
   executor).
 
+### Entity resolvers (2026-11-06, to build in leyyo/entity-mono)
+
+- `@leyyo/entity-graphql` in `workspaces/graphql` of leyyo/entity-mono, next to
+  `@leyyo/entity-http`; peers `@leyyo/entity` and `@leyyo/graphql`.
+- Written like `EntityController`: `class ProductResolver extends EntityResolver(Product) {}`
+  serves every standard field; own fields go on the subclass, a standard one changes by
+  overriding its method.
+- GraphQL names, the entity's in camelCase: queries `product(id)`, `products(limit, offset)`,
+  `productsFilter(where, orderBy, query, limit, offset)`, `productPairs(query, limit)`; mutations
+  `createProduct`, `replaceProduct(id, revision, ...)`, `patchProduct(id, revision, ...)`,
+  `removeProduct(id)`, `cloneProduct(id, ...)`. Lists answer `HttpList` of the view.
+- Relations: the stored portion stays (`customer: CustomerPortion!`), and each relation gets a
+  batch field that loads the related records with one `getMany` per operation
+  (`customerRecord: Customer`).
+
 ### Engine (2026-11-06)
 
 - graphql-js runs the schema. The endpoint is a small handler of its own on the routes of the

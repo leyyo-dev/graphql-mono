@@ -39,9 +39,6 @@ None now; the engine, the middleware level and the context are decided in `docs/
 
 ## Elsewhere
 
-- leyyo/common-mono, leyyo/doc-mono, leyyo/rule-mono: their `docs/todo.md` still plan `graphql`
-  named properties; the schema builder reads `json-schema` instead (`docs/design.md`, "Rules and
-  documents"), so those items are to be dropped there.
 - leyyo/entity-mono: `@leyyo/entity-graphql`, the standard queries and mutations of an entity.
 - leyyo/cli-mono: `leyyo list resolvers`, `leyyo generate resolver`; the SDL in the
   `leyyo-build` manifest and in leyyo/doc-mono.

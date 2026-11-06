@@ -169,7 +169,7 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 - A field resolver reaches its parent object through the call's context (a token, with the
   executor).
 
-### Entity resolvers (2026-11-06, to build in leyyo/entity-mono)
+### Entity resolvers (2026-11-06, built in leyyo/entity-mono 4.1.33)
 
 - `@leyyo/entity-graphql` in `workspaces/graphql` of leyyo/entity-mono, next to
   `@leyyo/entity-http`; peers `@leyyo/entity` and `@leyyo/graphql`.

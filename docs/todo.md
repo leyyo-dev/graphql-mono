@@ -13,7 +13,8 @@ None now; the engine, the middleware level and the context are decided in `docs/
 - Scalars: `DateTime` (UTC ISO), `JSON`, `Url`, `Email`.
 - Literals and string enums as GraphQL enums through `graphqlEnum` (`docs/design.md`; the tool
   itself is done, with `UnknownEnumNameError`).
-- A `resolver` stereotype; `@GraphqlResolver`, `@Query`, `@Mutation`, `@ResolveField`.
+- Done: the `resolver` stereotype, `@GraphqlResolver`, `@GraphqlQuery`, `@GraphqlMutation`,
+  `@GraphqlField` and `resolversOf`.
 - Running a resolver through `compileHandler` in the `graphql` context: enrichers, checks,
   security, input pipeline, interceptors, output cast; `@Timeout` and durations per operation.
 - Errors as `extensions: { name, status, params }`, never a code (`err.1.1`); 5xx with the generic

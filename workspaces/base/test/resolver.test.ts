@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import { DeveloperError, formatType, Input, Output, stereotypes, type AnyClass } from '@leyyo/core';
+import {
+  GraphqlField,
+  GraphqlMutation,
+  GraphqlQuery,
+  GraphqlResolver,
+  resolversOf,
+} from '@leyyo/graphql';
+
+class Order {
+  readonly id: string = '';
+}
+
+/** The developer error a piece of code throws, if any. */
+function errorOf(fn: () => unknown): DeveloperError | undefined {
+  try {
+    fn();
+    return undefined;
+  } catch (e) {
+    expect(e).toBeInstanceOf(DeveloperError);
+    return e as DeveloperError;
+  }
+}
+
+describe('[4.1] resolver methods', () => {
+  it('[4.1.1] lists queries and mutations in written order, named after the method by default', () => {
+    @GraphqlResolver()
+    class OrderResolver {
+      @GraphqlQuery()
+      @Input('string')
+      @Output('string[]')
+      orders(): string[] {
+        return [];
+      }
+
+      @GraphqlQuery('order')
+      one(): string {
+        return '';
+      }
+
+      @GraphqlMutation()
+      @Output('boolean')
+      cancelOrder(): boolean {
+        return true;
+      }
+
+      helper(): void {
+        // Not a resolver method.
+      }
+    }
+
+    const endpoints = resolversOf(OrderResolver);
+    expect(endpoints.map((e) => [e.member, e.kind, e.name])).toEqual([
+      ['orders', 'query', 'orders'],
+      ['one', 'query', 'order'],
+      ['cancelOrder', 'mutation', 'cancelOrder'],
+    ]);
+    const [orders, one, cancel] = endpoints;
+    expect(orders?.input && formatType(orders.input)).toBe('string');
+    expect(orders?.output && formatType(orders.output)).toBe('string[]');
+    expect(one?.input).toBeUndefined();
+    expect(one?.output).toBeUndefined();
+    expect(cancel?.output && formatType(cancel.output)).toBe('boolean');
+    expect(endpoints.every((e) => e.parent === undefined)).toBe(true);
+  });
+
+  it('[4.1.2] gives field resolvers the type of their resolver', () => {
+    @GraphqlResolver(Order)
+    class OrderFieldResolver {
+      @GraphqlField()
+      total(): number {
+        return 0;
+      }
+
+      @GraphqlField('customerName')
+      customer(): string {
+        return '';
+      }
+
+      @GraphqlQuery()
+      latestOrder(): undefined {
+        return undefined;
+      }
+    }
+
+    const endpoints = resolversOf(OrderFieldResolver);
+    expect(endpoints.map((e) => [e.name, e.kind, e.parent])).toEqual([
+      ['total', 'field', Order],
+      ['customerName', 'field', Order],
+      ['latestOrder', 'query', undefined],
+    ]);
+  });
+
+  it('[4.1.3] defines the resolver stereotype', () => {
+    expect(stereotypes.has('resolver')).toBe(true);
+  });
+
+  it('[4.1.4] lets a query and a mutation share a name', () => {
+    @GraphqlResolver()
+    class SharedResolver {
+      @GraphqlQuery('order')
+      read(): string {
+        return '';
+      }
+
+      @GraphqlMutation('order')
+      write(): string {
+        return '';
+      }
+    }
+
+    expect(resolversOf(SharedResolver).map((e) => `${e.kind}:${e.name}`)).toEqual([
+      'query:order',
+      'mutation:order',
+    ]);
+  });
+});
+
+describe('[4.2] mistakes', () => {
+  it('[4.2.1] refuses a name that is not a GraphQL name', () => {
+    for (const name of ['order-list', '1st', '__type', '']) {
+      const error = errorOf(() => {
+        @GraphqlResolver()
+        class BadNameResolver {
+          @GraphqlQuery(name)
+          orders(): undefined {
+            return undefined;
+          }
+        }
+        return resolversOf(BadNameResolver);
+      });
+      expect(error?.code, name).toBe('leyyo.graphql.invalid-name');
+    }
+  });
+
+  it('[4.2.2] refuses a class without @GraphqlResolver', () => {
+    class Plain {
+      readonly name: string = 'plain';
+    }
+    expect(errorOf(() => resolversOf(Plain))?.code).toBe('leyyo.graphql.not-resolver');
+  });
+
+  it('[4.2.3] refuses a method with two operation decorators', () => {
+    const error = errorOf(() => {
+      @GraphqlResolver()
+      class TwiceResolver {
+        @GraphqlQuery()
+        @GraphqlMutation()
+        orders(): undefined {
+          return undefined;
+        }
+      }
+      return resolversOf(TwiceResolver);
+    });
+    // The three are aliases of one definition, so the core refuses the second one.
+    expect(error?.code).toBe('leyyo.core.decorator.repeated');
+  });
+
+  it('[4.2.4] refuses a field resolver in a resolver without a type', () => {
+    @GraphqlResolver()
+    class NoTypeResolver {
+      @GraphqlField()
+      total(): number {
+        return 0;
+      }
+    }
+    const error = errorOf(() => resolversOf(NoTypeResolver));
+    expect(error?.code).toBe('leyyo.graphql.field-without-type');
+    expect(error?.params['member']).toBe('total');
+  });
+
+  it('[4.2.5] refuses two methods of the same field', () => {
+    @GraphqlResolver()
+    class RepeatedResolver {
+      @GraphqlQuery('orders')
+      first(): undefined {
+        return undefined;
+      }
+
+      @GraphqlQuery()
+      orders(): undefined {
+        return undefined;
+      }
+    }
+    const error = errorOf(() => resolversOf(RepeatedResolver));
+    expect(error?.code).toBe('leyyo.graphql.name-repeated');
+    expect(error?.params['name']).toBe('orders');
+  });
+
+  it('[4.2.6] refuses a resolver type that is not a class', () => {
+    const error = errorOf(() => {
+      @GraphqlResolver('Order' as unknown as AnyClass)
+      class StringTypeResolver {}
+      return StringTypeResolver;
+    });
+    expect(error?.code).toBe('leyyo.graphql.invalid-resolver-type');
+  });
+});

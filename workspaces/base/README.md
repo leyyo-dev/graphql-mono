@@ -33,6 +33,31 @@ plan is in the repository's `docs/todo.md`.
 npm install @leyyo/core @leyyo/graphql
 ```
 
+## Resolvers
+
+```ts
+@GraphqlResolver(Order)
+export class OrderResolver {
+  @GraphqlQuery()
+  @Input(OrderFilterDto)
+  @Output('OrderDto[]')
+  orders(input: OrderFilterDto): Promise<OrderDto[]> { ... }
+
+  @GraphqlMutation()
+  @Input(CancelOrderDto)
+  @Output(OrderDto)
+  cancelOrder(input: CancelOrderDto): Promise<OrderDto> { ... }
+
+  @GraphqlField()
+  @Output('number')
+  total(): number { ... }
+}
+```
+
+The field name is the method name unless given (`@GraphqlQuery('order')`). `@GraphqlField`
+resolves a field of the resolver's type. Arguments and results go through the same input
+pipeline, middleware and output cast as an HTTP route.
+
 ## Enum names
 
 GraphQL enum values must be names, so the kebab-case values of literals and string enums are

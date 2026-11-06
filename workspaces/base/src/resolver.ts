@@ -1,0 +1,192 @@
+import {
+  builtin,
+  defineEndpoint,
+  defineHost,
+  DeveloperError,
+  Input,
+  Output,
+  registry,
+  stereotypes,
+  toNode,
+  type AnyClass,
+  type TypeInput,
+  type TypeNode,
+} from '@leyyo/core';
+
+/** Where a resolver method sits in the schema: a root field of `Query` or `Mutation`, or a field of its type. */
+export type GraphqlOperationKind = 'query' | 'mutation' | 'field';
+
+/** Options of `@GraphqlQuery`, `@GraphqlMutation` and `@GraphqlField` as stored. */
+export interface GraphqlOperationOptions {
+  readonly kind: GraphqlOperationKind;
+  /** The field name in the schema; the method name when left out. */
+  readonly name?: string;
+}
+
+declare module '@leyyo/core' {
+  interface StereotypeMap {
+    /** A class of `@GraphqlResolver`: the queries, mutations and field resolvers of a service. */
+    resolver: true;
+  }
+}
+
+// The registry is global: a module reloaded in a test finds the stereotype already there.
+if (!stereotypes.has('resolver')) {
+  stereotypes.define('resolver', {
+    description: 'A class that resolves GraphQL queries, mutations and fields',
+    suffix: 'resolver',
+    overrides: ['service', 'host'],
+  });
+}
+
+/** A GraphQL name: `[_A-Za-z][_0-9A-Za-z]*`, never starting with `__` (reserved for introspection). */
+const NAME = /^(?!__)[_A-Za-z][_0-9A-Za-z]*$/;
+
+function checkName(name: string | undefined, decorator: string): void {
+  if (name !== undefined && !NAME.test(name)) {
+    throw new DeveloperError(
+      'leyyo.graphql.invalid-name',
+      `@${decorator} needs a GraphQL name such as 'orders', not '${name}'`,
+      { decorator, name },
+    );
+  }
+}
+
+const resolverDef = builtin('leyyo.graphql.GraphqlResolver', () =>
+  defineHost<AnyClass | undefined>({
+    fqn: 'leyyo.graphql.GraphqlResolver',
+    context: 'graphql',
+    stereotype: 'resolver',
+    validate: (type) => {
+      if (type !== undefined && typeof type !== 'function') {
+        throw new DeveloperError(
+          'leyyo.graphql.invalid-resolver-type',
+          '@GraphqlResolver takes the class of the type its fields belong to',
+          { type: String(type) },
+        );
+      }
+    },
+  }),
+);
+
+/**
+ * A class that resolves GraphQL fields: root queries and mutations, and, with the class of a
+ * type (`@GraphqlResolver(Order)`), the fields of that type (`@GraphqlField`). Resolvers are
+ * injectable.
+ */
+export const GraphqlResolver = resolverDef.factory((type?: AnyClass) => resolverDef.decorate(type));
+
+const operationDef = builtin('leyyo.graphql.GraphqlOperation', () =>
+  defineEndpoint<GraphqlOperationOptions>({
+    fqn: 'leyyo.graphql.GraphqlOperation',
+    context: 'graphql',
+    validate: (options) => {
+      checkName(options.name, 'GraphqlOperation');
+    },
+  }),
+);
+
+const queryDef = builtin('leyyo.graphql.GraphqlQuery', () =>
+  operationDef.alias({ fqn: 'leyyo.graphql.GraphqlQuery', defaults: { kind: 'query' } }),
+);
+const mutationDef = builtin('leyyo.graphql.GraphqlMutation', () =>
+  operationDef.alias({ fqn: 'leyyo.graphql.GraphqlMutation', defaults: { kind: 'mutation' } }),
+);
+const fieldDef = builtin('leyyo.graphql.GraphqlField', () =>
+  operationDef.alias({ fqn: 'leyyo.graphql.GraphqlField', defaults: { kind: 'field' } }),
+);
+
+/** Builds the stored options; a name is kept only when given, so the method name stays the default. */
+function optionsOf(kind: GraphqlOperationKind, name: string | undefined): GraphqlOperationOptions {
+  return name === undefined ? { kind } : { kind, name };
+}
+
+/** A root field of `Query`: reads, never changes anything. Its name is the method name by default. */
+export const GraphqlQuery = queryDef.factory((name?: string) =>
+  queryDef.decorate(optionsOf('query', name)),
+);
+/** A root field of `Mutation`: changes something. Its name is the method name by default. */
+export const GraphqlMutation = mutationDef.factory((name?: string) =>
+  mutationDef.decorate(optionsOf('mutation', name)),
+);
+/**
+ * A field of the resolver's type (`@GraphqlResolver(Order)`), resolved by the method instead of
+ * read from the parent object. Its name is the method name by default.
+ */
+export const GraphqlField = fieldDef.factory((name?: string) =>
+  fieldDef.decorate(optionsOf('field', name)),
+);
+
+/** One resolver method, as the schema builder and the executor see it. */
+export interface GraphqlEndpoint {
+  readonly member: string;
+  readonly kind: GraphqlOperationKind;
+  /** The field name in the schema. */
+  readonly name: string;
+  /** The type whose field it resolves (`kind: 'field'`); `undefined` for queries and mutations. */
+  readonly parent: AnyClass | undefined;
+  /** The arguments (`@Input`), if any. */
+  readonly input: TypeNode | undefined;
+  /** The result (`@Output`), if given. */
+  readonly output: TypeNode | undefined;
+}
+
+/**
+ * The resolver methods of a `@GraphqlResolver` class, in written order.
+ * @throws {DeveloperError} `leyyo.graphql.not-resolver` when the class has no `@GraphqlResolver`,
+ * `leyyo.graphql.field-without-type` for a
+ * `@GraphqlField` in a resolver without a type, and `leyyo.graphql.name-repeated` when two
+ * methods of a class give the same field.
+ */
+export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
+  const entries = registry.decoratorsOf(cls);
+  const host = entries.find((e) => e.member === undefined && e.def.isA(resolverDef));
+  if (host === undefined) {
+    throw new DeveloperError('leyyo.graphql.not-resolver', `${cls.name} has no @GraphqlResolver`, {
+      target: cls.name,
+    });
+  }
+  const parent = host.options as AnyClass | undefined;
+  const typeOf = (member: string, io: typeof Input | typeof Output): TypeNode | undefined => {
+    const [entry] = registry.decoratorsOf(cls, { def: registry.get(io), member });
+    const type = (entry?.options as { readonly type: TypeInput } | undefined)?.type;
+    return type === undefined ? undefined : toNode(type);
+  };
+  const endpoints: GraphqlEndpoint[] = [];
+  const seen = new Set<string>();
+  // Members come in written order. A method carries one operation decorator: they are aliases of
+  // one definition, so the core refuses a second (`leyyo.core.decorator.repeated`).
+  for (const e of entries) {
+    if (e.member === undefined || !e.def.isA(operationDef)) {
+      continue;
+    }
+    const member = e.member;
+    const { kind, name = member } = e.options as GraphqlOperationOptions;
+    checkName(name, cls.name);
+    if (kind === 'field' && parent === undefined) {
+      throw new DeveloperError(
+        'leyyo.graphql.field-without-type',
+        `${cls.name}.${member} is a @GraphqlField, so ${cls.name} needs its type: @GraphqlResolver(Type)`,
+        { target: cls.name, member },
+      );
+    }
+    const key = `${kind}:${name}`;
+    if (seen.has(key)) {
+      throw new DeveloperError(
+        'leyyo.graphql.name-repeated',
+        `${cls.name} gives the ${kind} field '${name}' twice`,
+        { target: cls.name, kind, name },
+      );
+    }
+    seen.add(key);
+    endpoints.push({
+      member,
+      kind,
+      name,
+      parent: kind === 'field' ? parent : undefined,
+      input: typeOf(member, Input),
+      output: typeOf(member, Output),
+    });
+  }
+  return endpoints;
+}

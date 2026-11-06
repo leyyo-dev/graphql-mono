@@ -5,6 +5,20 @@ middleware (enrichers, checks, interceptors, security) in the `graphql` context.
 
 ## Decisions
 
+### Resolvers (2026-11-06)
+
+- Every decorator carries the `Graphql` prefix, like `@HttpApi`: `@leyyo/common-http` already
+  exports `@Query` (a field source), and a service with REST and GraphQL imports both.
+- `@GraphqlResolver(Type?)` is the host (stereotype `resolver`, files `*.resolver.ts`); its type
+  is the GraphQL type whose fields `@GraphqlField` resolves.
+- `@GraphqlQuery(name?)`, `@GraphqlMutation(name?)` and `@GraphqlField(name?)` are aliases of one
+  endpoint (`leyyo.graphql.GraphqlOperation`), so a method has only one of them. The name is the
+  method name by default and must be a GraphQL name.
+- Arguments and result come from `@Input` and `@Output`, as in HTTP. `resolversOf(cls)` lists the
+  methods for the schema builder and the executor.
+- A field resolver reaches its parent object through the call's context (a token, with the
+  executor).
+
 ### Engine (2026-11-06)
 
 - graphql-js runs the schema; graphql-http serves it over HTTP. Both are small and know no

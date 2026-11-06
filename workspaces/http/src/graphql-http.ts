@@ -3,6 +3,7 @@ import { joinPath } from '@leyyo/common-http';
 import type { GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
 import {
   HTTP_REQUEST,
+  httpServer,
   HttpServerProvider,
   type HttpProviderRoute,
   type HttpReply,
@@ -57,8 +58,9 @@ class GraphqlHttpImpl implements GraphqlHttp {
       path,
       handle: (request) => this._handle(runtime, request),
     }));
+    // Through httpServer, so its dispatch (the service's own bulk) answers them too.
     for (const route of routes) {
-      server.addRoute(route);
+      httpServer.addRoute(route);
     }
     return routes;
   }

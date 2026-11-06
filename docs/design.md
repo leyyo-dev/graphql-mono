@@ -63,9 +63,10 @@ meets the types. This holds for every rule below.
   `@GraphqlResolver` at `/graphql` at bootstrap, before the server starts, as `OpenApiHost` of
   leyyo/doc-mono does; nothing without resolvers, `leyyo.graphql.no-server` without a server.
   `graphqlEngine.create()` without `resolvers` takes every registered one (`resolverClasses()`).
-- The routes are the provider's, not the controllers' of `httpServer`: `httpServer.dispatch`
-  (the service's own bulk, `@leyyo/app-bulk`) does not see them yet. The gateway's bulk sends
-  its entries over the network, so it is not affected.
+- The routes go through `httpServer.addRoute` (leyyo/server-mono 4.1.28): on the provider and
+  in the router of `httpServer`, so `httpServer.dispatch` (the service's own bulk,
+  `@leyyo/app-bulk`) answers them like a controller's route. The gateway's bulk sends its
+  entries over the network, so it reaches them anyway.
 
 ### Limits and introspection (2026-11-06)
 

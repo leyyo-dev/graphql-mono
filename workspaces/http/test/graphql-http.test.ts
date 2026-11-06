@@ -23,7 +23,13 @@ import {
   type GraphqlRuntime,
 } from '@leyyo/graphql';
 import { GraphqlHttpHost, graphqlHttp } from '@leyyo/graphql-http';
-import { HTTP_REQUEST, HttpServerHost, MemoryHttpProvider, type HttpReply } from '@leyyo/server';
+import {
+  HTTP_REQUEST,
+  httpServer,
+  HttpServerHost,
+  MemoryHttpProvider,
+  type HttpReply,
+} from '@leyyo/server';
 
 class NoteIdDto {
   @Field('integer') id!: number;
@@ -74,6 +80,7 @@ beforeEach(() => {
 afterEach(() => {
   config.$testReset();
   correlation.$testReset();
+  httpServer.$testReset();
   provider.$testClear('http-server');
 });
 
@@ -148,6 +155,18 @@ describe('[2.1] endpoint', () => {
       ([name]) => name.toLowerCase() === 'correlation-id',
     );
     expect(header?.[1]).toBe('corr-42');
+  });
+  it('[2.1.7] answers through httpServer.dispatch too, as the own bulk of the service calls it', async () => {
+    server();
+    const reply = await httpServer.dispatch({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      query: {},
+      headers: {},
+      body: { query: '{ hello }' },
+      files: {},
+    });
+    expect(bodyOf(reply)).toEqual({ data: { hello: 'hi' } });
   });
 });
 

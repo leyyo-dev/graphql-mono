@@ -35,8 +35,8 @@ None now; the engine, the middleware level and the context are decided in `docs/
 - Done: `graphqlHttp.mount(runtime)`: `POST` and `GET` at `/{context path}/graphql`, GraphQL over
   HTTP statuses and media types, the correlation id, `HTTP_REQUEST`.
 - Done: `GraphqlHttpHost`, mounting every resolver at `/graphql` at bootstrap.
-- Still open: the service's own bulk (`httpServer.dispatch` does not see the route); localized
-  error texts (`callLanguage`).
+- Done: the service's own bulk: the routes go through `httpServer.addRoute`.
+- Still open: localized error texts (`callLanguage`).
 
 ## Elsewhere
 

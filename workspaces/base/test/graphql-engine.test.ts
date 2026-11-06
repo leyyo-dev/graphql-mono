@@ -95,6 +95,50 @@ class MemoResolver {
   }
 }
 
+class ProjectDto {
+  @Field('integer') id!: number;
+}
+setFqn(ProjectDto, 'engine_test.ProjectDto');
+
+class PrefixDto {
+  @Field('string') prefix!: string;
+}
+setFqn(PrefixDto, 'engine_test.PrefixDto');
+
+let batchRuns = 0;
+
+@GraphqlResolver(ProjectDto)
+class ProjectResolver {
+  @GraphqlQuery()
+  @Output('engine_test.ProjectDto[]')
+  projects(): ProjectDto[] {
+    return [{ id: 1 }, { id: 2 }, { id: 3 }];
+  }
+
+  @GraphqlField({ isBatch: true })
+  @Output('string[]')
+  owner(_input: unknown, ctx: HandlerContext): string[] {
+    batchRuns++;
+    const parents = (graphqlEngine.parentsOf(ctx) ?? []) as { id: number }[];
+    return parents.map((p) => `owner ${String(p.id)}`);
+  }
+
+  @GraphqlField({ isBatch: true })
+  @Input(PrefixDto)
+  @Output('string[]')
+  code(input: PrefixDto, ctx: HandlerContext): string[] {
+    batchRuns++;
+    const parents = (graphqlEngine.parentsOf(ctx) ?? []) as { id: number }[];
+    return parents.map((p) => `${input.prefix}-${String(p.id)}`);
+  }
+
+  @GraphqlField({ isBatch: true })
+  @Output('string[]')
+  broken(): string[] {
+    return ['only one'];
+  }
+}
+
 class TaskIdDto {
   @Field('integer') id!: number;
 }
@@ -150,7 +194,7 @@ function runtime(...middleware: ('identify' | 'guard' | 'input')[]): GraphqlRunt
   for (const name of middleware) {
     settings.use(name === 'identify' ? identifyDef : name === 'guard' ? guardDef : inputCheckDef);
   }
-  const resolvers: AnyClass[] = [TaskResolver, MemoResolver];
+  const resolvers: AnyClass[] = [TaskResolver, MemoResolver, ProjectResolver];
   return graphqlEngine.create({
     resolvers,
     container: new Container({ classes: resolvers }),
@@ -253,6 +297,31 @@ describe('[6.1] operations', () => {
       memo: { title: 'plan', audit: null },
       adminMemo: { title: 'plan', audit: 'by ada' },
     });
+  });
+  it('[6.1.12] runs a batch field once for every parent, once per set of arguments', async () => {
+    batchRuns = 0;
+    const result = await runtime().execute({
+      query: '{ projects { id owner a: code(prefix: "a") b: code(prefix: "b") } }',
+    });
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      projects: [1, 2, 3].map((id) => ({
+        id,
+        owner: `owner ${String(id)}`,
+        a: `a-${String(id)}`,
+        b: `b-${String(id)}`,
+      })),
+    });
+    expect(batchRuns).toBe(3);
+  });
+
+  it('[6.1.13] fails every call of a batch that returns another number of results', async () => {
+    const result = await runtime().execute({ query: '{ projects { id broken } }' });
+    expect(result.data).toEqual({
+      projects: [1, 2, 3].map((id) => ({ id, broken: null })),
+    });
+    expect(result.errors).toHaveLength(3);
+    expect(result.errors?.[0]?.extensions).toMatchObject({ name: 'InternalError', status: 500 });
   });
 });
 

@@ -86,6 +86,20 @@ with its own middleware, in that context. A failed resolver nulls only its field
 `extensions: { name, status, params, correlationId }`. A field resolver reads its parent with
 `graphqlEngine.parentOf(ctx)`.
 
+## Batch fields
+
+```ts
+@GraphqlField({ isBatch: true })
+@Output('CustomerDto[]')
+customer(_input: unknown, ctx: HandlerContext): Promise<CustomerDto[]> {
+  const orders = graphqlEngine.parentsOf(ctx) as OrderDto[];
+  return this.customers.getMany(orders.map((o) => o.customerId));
+}
+```
+
+Called once for every order of the operation, not once per order; one result per parent, in
+their order.
+
 ## Enum names
 
 GraphQL enum values must be names, so the kebab-case values of literals and string enums are

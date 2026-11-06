@@ -21,6 +21,21 @@ export interface GraphqlOperationOptions {
   readonly kind: GraphqlOperationKind;
   /** The field name in the schema; the method name when left out. */
   readonly name?: string;
+  /** A field resolver called once for many parents (`@GraphqlField({ isBatch: true })`). */
+  readonly isBatch?: boolean;
+}
+
+/** Options of `@GraphqlField`. */
+export interface GraphqlFieldOptions {
+  /** The field name in the schema; the method name when left out. */
+  readonly name?: string;
+  /**
+   * Called once for every parent the operation asks the field of, instead of once per parent:
+   * the method reads them with `graphqlEngine.parentsOf(ctx)` and returns one result per parent,
+   * in their order; its `@Output` is that list (`@Output('CustomerDto[]')`), the field's type
+   * its item. Calls with other arguments are batched apart.
+   */
+  readonly isBatch?: boolean;
 }
 
 declare module '@leyyo/core' {
@@ -111,11 +126,19 @@ export const GraphqlMutation = mutationDef.factory((name?: string) =>
 );
 /**
  * A field of the resolver's type (`@GraphqlResolver(Order)`), resolved by the method instead of
- * read from the parent object. Its name is the method name by default.
+ * read from the parent object: `@GraphqlField()`, `@GraphqlField('total')`, or with options,
+ * `@GraphqlField({ isBatch: true })`. Its name is the method name by default.
  */
-export const GraphqlField = fieldDef.factory((name?: string) =>
-  fieldDef.decorate(optionsOf('field', name)),
-);
+export const GraphqlField = fieldDef.factory((nameOrOptions?: string | GraphqlFieldOptions) => {
+  const { name, isBatch } =
+    typeof nameOrOptions === 'string'
+      ? { name: nameOrOptions, isBatch: undefined }
+      : (nameOrOptions ?? {});
+  return fieldDef.decorate({
+    ...optionsOf('field', name),
+    ...(isBatch === true ? { isBatch } : {}),
+  });
+});
 
 /** One resolver method, as the schema builder and the executor see it. */
 export interface GraphqlEndpoint {
@@ -129,16 +152,29 @@ export interface GraphqlEndpoint {
   readonly parent: AnyClass | undefined;
   /** The arguments (`@Input`), if any. */
   readonly input: TypeNode | undefined;
-  /** The result (`@Output`), if given. */
+  /** The result (`@Output`), if given; for a batch field the list of its results. */
   readonly output: TypeNode | undefined;
+  /** The type of the field in the schema: the result, for a batch field the item of the list. */
+  readonly result: TypeNode | undefined;
+  /** Called once for many parents (`@GraphqlField({ isBatch: true })`). */
+  readonly isBatch: boolean;
+}
+
+/** The item of a list type (`T[]`, `Array<T>`, `List<T>`), if it is one. */
+function itemOf(node: TypeNode | undefined): TypeNode | undefined {
+  if (node?.kind === 'array') {
+    return node.item;
+  }
+  return node?.kind === 'ref' && ['Array', 'List'].includes(node.name) ? node.args[0] : undefined;
 }
 
 /**
  * The resolver methods of a `@GraphqlResolver` class, in written order.
  * @throws {DeveloperError} `leyyo.graphql.not-resolver` when the class has no `@GraphqlResolver`,
  * `leyyo.graphql.field-without-type` for a
- * `@GraphqlField` in a resolver without a type, and `leyyo.graphql.name-repeated` when two
- * methods of a class give the same field.
+ * `@GraphqlField` in a resolver without a type, `leyyo.graphql.batch-output` for a batch field
+ * whose `@Output` is not a list, and `leyyo.graphql.name-repeated` when two methods of a class
+ * give the same field.
  */
 export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
   const entries = registry.decoratorsOf(cls);
@@ -163,7 +199,7 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
       continue;
     }
     const member = e.member;
-    const { kind, name = member } = e.options as GraphqlOperationOptions;
+    const { kind, name = member, isBatch = false } = e.options as GraphqlOperationOptions;
     checkName(name, cls.name);
     if (kind === 'field' && parent === undefined) {
       throw new DeveloperError(
@@ -181,6 +217,15 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
       );
     }
     seen.add(key);
+    const output = typeOf(member, Output);
+    const item = isBatch ? itemOf(output) : output;
+    if (isBatch && item === undefined) {
+      throw new DeveloperError(
+        'leyyo.graphql.batch-output',
+        `${cls.name}.${member} is a batch field, so its @Output is the list of its results, e.g. @Output('CustomerDto[]')`,
+        { target: cls.name, member },
+      );
+    }
     endpoints.push({
       host: cls,
       member,
@@ -188,7 +233,9 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
       name,
       parent: kind === 'field' ? parent : undefined,
       input: typeOf(member, Input),
-      output: typeOf(member, Output),
+      output,
+      result: item,
+      isBatch,
     });
   }
   return endpoints;

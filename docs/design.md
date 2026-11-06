@@ -60,6 +60,22 @@ meets the types. This holds for every rule below.
   (the service's own bulk, `@leyyo/app-bulk`) does not see them yet. The gateway's bulk sends
   its entries over the network, so it is not affected.
 
+### Batch fields (2026-11-06)
+
+- N+1 is solved in the executor, not in resolvers: `@GraphqlField({ isBatch: true })` is called
+  once for all the parents the operation asks the field of, instead of once per parent. No
+  DataLoader in user code.
+- The method reads the parents with `graphqlEngine.parentsOf(ctx)` and returns one result per
+  parent, in their order. Its `@Output` is that list (`@Output('CustomerDto[]')`), so the
+  output cast checks it; the field's type is its item. Another `@Output` is
+  `leyyo.graphql.batch-output`.
+- The calls of one pass wait until the pass is over (a resolved promise, then
+  `process.nextTick`, as DataLoader does) and run as one call of the plan: its middleware runs
+  once per batch. Calls with other arguments (the JSON of their args) are batched apart.
+- A batch that fails fails each of its calls with the same error. A result list of another
+  length is a developer error (`leyyo.graphql.batch-length`, logged), so each call gets
+  `InternalError`.
+
 ### Execution (2026-11-06)
 
 - `graphqlEngine.create({ resolvers, container?, pipeline? })` builds the schema and compiles

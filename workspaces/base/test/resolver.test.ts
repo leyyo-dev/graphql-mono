@@ -126,6 +126,27 @@ describe('[4.1] resolver methods', () => {
     }
     expect(resolverClasses()).toContain(ListedResolver);
   });
+  it('[4.1.6] types a batch field by the item of its result list', () => {
+    @GraphqlResolver(Order)
+    class BatchResolver {
+      @GraphqlField({ isBatch: true })
+      @Output('string[]')
+      label(): string[] {
+        return [];
+      }
+
+      @GraphqlField({ name: 'size' })
+      @Output('integer')
+      count(): number {
+        return 0;
+      }
+    }
+    const [label, size] = resolversOf(BatchResolver);
+    expect(label?.isBatch).toBe(true);
+    expect(label?.result && formatType(label.result)).toBe('string');
+    expect(size?.name).toBe('size');
+    expect(size?.isBatch).toBe(false);
+  });
 });
 
 describe('[4.2] mistakes', () => {
@@ -206,5 +227,17 @@ describe('[4.2] mistakes', () => {
       return StringTypeResolver;
     });
     expect(error?.code).toBe('leyyo.graphql.invalid-resolver-type');
+  });
+
+  it('[4.2.7] refuses a batch field whose result is not a list', () => {
+    @GraphqlResolver(Order)
+    class BadBatchResolver {
+      @GraphqlField({ isBatch: true })
+      @Output('string')
+      label(): string {
+        return '';
+      }
+    }
+    expect(errorOf(() => resolversOf(BadBatchResolver))?.code).toBe('leyyo.graphql.batch-output');
   });
 });

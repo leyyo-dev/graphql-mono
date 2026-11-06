@@ -77,6 +77,30 @@ export interface GraphqlEngine {
    * `undefined` outside a field resolver.
    */
   parentOf(ctx: HandlerContext): unknown;
+  /**
+   * The parents of a batch field call (`@GraphqlField({ isBatch: true })`), in the order its
+   * results must have; `undefined` outside a batch field.
+   */
+  parentsOf(ctx: HandlerContext): readonly unknown[] | undefined;
+}
+
+/** The calls of a batch field waiting for one run: same field, same arguments. */
+interface Batch {
+  readonly args: unknown;
+  readonly parents: unknown[];
+  readonly waiters: { resolve(value: unknown): void; reject(error: unknown): void }[];
+}
+
+/** The state of one operation that resolvers share through graphql-js's context value. */
+interface OperationState {
+  /** The open batches by plan, then by the JSON of their arguments. */
+  readonly batches: Map<HandlerPlan, Map<string, Batch>>;
+}
+
+/** The parent objects of the calls, kept per handler context (never in the shared context). */
+interface Parents {
+  readonly one: WeakMap<HandlerContext, unknown>;
+  readonly many: WeakMap<HandlerContext, readonly unknown[]>;
 }
 
 const CONTEXT = 'graphql';
@@ -129,7 +153,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
 
   constructor(
     options: GraphqlEngineOptions,
-    private readonly _parents: WeakMap<HandlerContext, unknown>,
+    private readonly _parents: Parents,
   ) {
     this._settings = options.pipeline ?? globalPipeline;
     const app = this._appMiddleware(false);
@@ -166,7 +190,10 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       }
     }
     this.schema = schemaBuilder.build(resolvers, {
-      resolve: (endpoint) => this._resolver(compile(endpoint)),
+      resolve: (endpoint) =>
+        endpoint.isBatch
+          ? this._batchResolver(compile(endpoint))
+          : this._resolver(compile(endpoint)),
     });
   }
 
@@ -210,6 +237,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         execute({
           schema: this.schema,
           document,
+          contextValue: { batches: new Map() } satisfies OperationState,
           ...(request.variables === undefined ? {} : { variableValues: request.variables }),
           ...(request.operationName === undefined ? {} : { operationName: request.operationName }),
         }),
@@ -258,7 +286,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   private _resolver(plan: HandlerPlan): GraphQLFieldResolver<unknown, unknown> {
     return async (source, args) => {
       const result = await plan.invoke(args, (ctx) => {
-        this._parents.set(ctx, source);
+        this._parents.one.set(ctx, source);
       });
       if (!result.ok) {
         throw toGraphqlError(result);
@@ -266,17 +294,91 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       return result.body;
     };
   }
+
+  /**
+   * The resolve function of a batch field: the calls of one pass with the same arguments wait,
+   * then the plan runs once with all their parents and each call gets its item of the result.
+   */
+  private _batchResolver(plan: HandlerPlan): GraphQLFieldResolver<unknown, unknown> {
+    return (source, args, context) => {
+      const { batches } = context as OperationState;
+      const key = JSON.stringify(args);
+      const byArgs = batches.get(plan) ?? new Map<string, Batch>();
+      batches.set(plan, byArgs);
+      let batch = byArgs.get(key);
+      if (batch === undefined) {
+        const open: Batch = { args, parents: [], waiters: [] };
+        batch = open;
+        byArgs.set(key, open);
+        afterPass(() => {
+          byArgs.delete(key);
+          void this._runBatch(plan, open);
+        });
+      }
+      const waiting = batch;
+      return new Promise((resolve, reject) => {
+        waiting.parents.push(source);
+        waiting.waiters.push({ resolve, reject });
+      });
+    };
+  }
+
+  private async _runBatch(plan: HandlerPlan, batch: Batch): Promise<void> {
+    const result = await plan.invoke(batch.args, (ctx) => {
+      this._parents.many.set(ctx, batch.parents);
+    });
+    if (!result.ok) {
+      const error = toGraphqlError(result);
+      batch.waiters.forEach((w) => {
+        w.reject(error);
+      });
+      return;
+    }
+    const items = result.body;
+    if (!Array.isArray(items) || items.length !== batch.parents.length) {
+      const mistake = new DeveloperError(
+        'leyyo.graphql.batch-length',
+        `${plan.host.name}.${plan.member} must return one result per parent`,
+        {
+          target: `${plan.host.name}.${plan.member}`,
+          parents: batch.parents.length,
+          results: Array.isArray(items) ? items.length : -1,
+        },
+      );
+      logger.named(GraphqlRuntimeImpl).error('batch field failed', mistake, { context: CONTEXT });
+      const failed = toErrorResult(mistake, asl.correlationId);
+      const error = failed.ok ? new GraphQLError('Internal error') : toGraphqlError(failed);
+      batch.waiters.forEach((w) => {
+        w.reject(error);
+      });
+      return;
+    }
+    batch.waiters.forEach((w, index) => {
+      w.resolve(items[index]);
+    });
+  }
+}
+
+/** Runs `fn` after the calls of the current pass have been made, as DataLoader does. */
+function afterPass(fn: () => void): void {
+  void Promise.resolve().then(() => {
+    process.nextTick(fn);
+  });
 }
 
 class GraphqlEngineImpl implements GraphqlEngine {
-  private readonly _parents = new WeakMap<HandlerContext, unknown>();
+  private readonly _parents: Parents = { one: new WeakMap(), many: new WeakMap() };
 
   create(options: GraphqlEngineOptions = {}): GraphqlRuntime {
     return new GraphqlRuntimeImpl(options, this._parents);
   }
 
   parentOf(ctx: HandlerContext): unknown {
-    return this._parents.get(ctx);
+    return this._parents.one.get(ctx);
+  }
+
+  parentsOf(ctx: HandlerContext): readonly unknown[] | undefined {
+    return this._parents.many.get(ctx);
   }
 }
 

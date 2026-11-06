@@ -167,9 +167,9 @@ class SchemaBuild {
       // A resolver call can fail on its own, so its field is nullable: the error nulls only it,
       // and the other fields of the answer stay (partial results).
       type:
-        endpoint.output === undefined
+        endpoint.result === undefined
           ? JSON_SCALAR
-          : (this._nullable(this._type(endpoint.output, 'output')) as GraphQLOutputType),
+          : (this._nullable(this._type(endpoint.result, 'output')) as GraphQLOutputType),
       args: this._args(endpoint.input),
       ...(this._options.resolve === undefined ? {} : { resolve: this._options.resolve(endpoint) }),
     };

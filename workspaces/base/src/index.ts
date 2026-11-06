@@ -16,6 +16,7 @@ export {
   resolverClasses,
   resolversOf,
   type GraphqlEndpoint,
+  type GraphqlFieldOptions,
   type GraphqlOperationKind,
   type GraphqlOperationOptions,
 } from './resolver.ts';

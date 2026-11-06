@@ -23,7 +23,8 @@ None now; the engine, the middleware level and the context are decided in `docs/
   `extensions: { name, status, params }`, partial results, `parentOf` for field resolvers.
 - Execution, still open: `@Timeout` and durations per operation (each resolver has its own now);
   the language of error texts (`callLanguage`) as in HTTP.
-- A DataLoader per request (ASL `memo`), batching field resolvers onto `getMany` of repositories.
+- Done: batch field resolvers (`@GraphqlField({ isBatch: true })`, `graphqlEngine.parentsOf`)
+  instead of DataLoader; repositories plug in with `getMany` from the resolver.
 - Lists (`pag`): the `{ items, pagination }` type and the `FilterRequest` input.
 - Limits: query depth and complexity; introspection off in production.
 

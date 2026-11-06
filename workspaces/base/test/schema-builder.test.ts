@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CanView,
   defineLiteral,
+  defineView,
   DeveloperError,
   Dto,
   Exclude,
+  Expose,
   Field,
   generic,
   Input,
@@ -239,6 +242,30 @@ describe('[5.2] names', () => {
     }
 
     expect(printSchema(schemaBuilder.build([ReservedResolver]))).toContain('q: Query001\n');
+  });
+});
+
+describe('[5.4] views and field access', () => {
+  it('[5.4.1] makes fields the output pipeline may leave out nullable, the others not', () => {
+    const NoteView = defineView('schema_test.NoteView', 'admin');
+    class NoteDto {
+      @Field('string') title!: string;
+      @Expose(NoteView, 'admin') @Field('string') audit!: string;
+      @CanView({ role: ['hr'] }) @Field('integer') salary!: number;
+    }
+    setFqn(NoteDto, 'schema_test.NoteDto');
+
+    @GraphqlResolver()
+    class NoteResolver {
+      @GraphqlQuery() @Output(NoteDto) note(): undefined {
+        return undefined;
+      }
+    }
+
+    const text = printSchema(schemaBuilder.build([NoteResolver]));
+    expect(text).toContain(
+      ['type Note {', '  title: String!', '  audit: String', '  salary: Int', '}'].join('\n'),
+    );
   });
 });
 

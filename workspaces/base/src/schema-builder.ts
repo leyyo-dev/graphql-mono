@@ -1,6 +1,7 @@
 import {
   classOfNode,
   DeveloperError,
+  fieldAccess,
   fieldsOf,
   findByFqn,
   formatType,
@@ -344,10 +345,17 @@ class SchemaBuild {
                 specs()
                   // Never sent out (`@Exclude`), so never in an output type.
                   .filter(({ spec }) => !spec.exclude)
-                  .map(({ spec, node: field }) => [
-                    spec.name,
-                    { type: this._type(field, 'output') as GraphQLOutputType },
-                  ]),
+                  .map(({ spec, node: field }) => {
+                    const type = this._type(field, 'output');
+                    return [
+                      spec.name,
+                      {
+                        type: (this._isDroppable(cls, spec)
+                          ? this._nullable(type)
+                          : type) as GraphQLOutputType,
+                      },
+                    ];
+                  }),
               ),
               ...(node.args.length === 0
                 ? Object.fromEntries(
@@ -358,6 +366,18 @@ class SchemaBuild {
           });
     this._types.set(key, type);
     return type;
+  }
+
+  /**
+   * Whether the output pipeline may leave the field out at run time, so it must be nullable: it
+   * is sent only in some views (`@Expose`), or only to some callers (`@CanView`, `@DenyView`).
+   */
+  private _isDroppable(cls: AnyClass, spec: FieldSpec): boolean {
+    if (spec.expose !== undefined) {
+      return true;
+    }
+    const rules = fieldAccess.rulesOf(cls).get(spec.name);
+    return rules !== undefined && (rules.allow.has('view') || rules.deny.has('view'));
   }
 
   /** The fields of a DTO class with the generic parameters bound to `args`. */

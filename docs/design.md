@@ -23,8 +23,12 @@ meets the types. This holds for every rule below.
    its own)
 4. A literal or enum: the last segment of its FQN: `leyyo.scheduler.RunStatus` → `RunStatus`;
    its values through `graphqlEnum`.
-5. Views: the default view is the type's own name; another view adds its name in PascalCase:
-   `OrderAdmin`. (Not built yet: the first builder sends the default view only.)
+5. Views (decided again 2026-11-06, replacing `OrderAdmin`): one type per DTO with every field.
+   A field the output pipeline may leave out at run time is nullable: sent only in some views
+   (`@Expose`), or only to some callers (`@CanView`, `@DenyView`). The view (`@Output({ view })`
+   or a middleware's `VIEW`) and the field rules work as in HTTP; a field left out is `null`. Not
+   a type per view: a view picked at run time would have fields its type lacks, and two types of
+   one DTO share no fragments or field resolvers.
 6. `Map`, `Record`, `object`, `unknown` and unions of several types are the `JSON` scalar.
 7. Arguments: the fields of the `@Input` DTO are the arguments of the field
    (`orders(status: RunStatus, limit: Int)`); nested objects are input types. An input that is

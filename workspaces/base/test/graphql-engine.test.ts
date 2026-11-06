@@ -6,7 +6,9 @@ import {
   defineCheck,
   defineEnricher,
   defineLiteral,
+  defineView,
   DeveloperError,
+  Expose,
   Field,
   ForbiddenError,
   Input,
@@ -70,6 +72,29 @@ class TaskDto {
 }
 setFqn(TaskDto, 'engine_test.TaskDto');
 
+const MemoView = defineView('engine_test.MemoView', 'admin');
+
+class MemoDto {
+  @Field('string') title!: string;
+  @Expose(MemoView, 'admin') @Field('string') audit!: string;
+}
+setFqn(MemoDto, 'engine_test.MemoDto');
+
+@GraphqlResolver()
+class MemoResolver {
+  @GraphqlQuery()
+  @Output(MemoDto)
+  memo(): MemoDto {
+    return { title: 'plan', audit: 'by ada' };
+  }
+
+  @GraphqlQuery()
+  @Output(MemoDto, { view: 'admin', viewSet: MemoView })
+  adminMemo(): MemoDto {
+    return { title: 'plan', audit: 'by ada' };
+  }
+}
+
 class TaskIdDto {
   @Field('integer') id!: number;
 }
@@ -125,7 +150,7 @@ function runtime(...middleware: ('identify' | 'guard' | 'input')[]): GraphqlRunt
   for (const name of middleware) {
     settings.use(name === 'identify' ? identifyDef : name === 'guard' ? guardDef : inputCheckDef);
   }
-  const resolvers: AnyClass[] = [TaskResolver];
+  const resolvers: AnyClass[] = [TaskResolver, MemoResolver];
   return graphqlEngine.create({
     resolvers,
     container: new Container({ classes: resolvers }),
@@ -218,6 +243,16 @@ describe('[6.1] operations', () => {
   it('[6.1.10] serves every registered resolver when none are given', async () => {
     const result = await graphqlEngine.create().execute({ query: '{ health }' });
     expect(result.data).toEqual({ health: 'ok' });
+  });
+  it('[6.1.11] sends a field of a view only in that view, null elsewhere', async () => {
+    const result = await runtime().execute({
+      query: '{ memo { title audit } adminMemo { title audit } }',
+    });
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      memo: { title: 'plan', audit: null },
+      adminMemo: { title: 'plan', audit: 'by ada' },
+    });
   });
 });
 

@@ -33,6 +33,33 @@ meets the types. This holds for every rule below.
    `Boolean`; `date` → `DateTime` (ISO 8601 in UTC). Other registered types by their JSON Schema
    type (`Url`, `Email` → `String`).
 9. Nullability: a type without `undefined` is non-null (`!`); `T | undefined` is nullable.
+   A field with a resolver (`@GraphqlQuery`, `@GraphqlMutation`, `@GraphqlField`) is nullable at
+   its top: its call can fail on its own, and its error then nulls only that field, so the rest
+   of the answer stays (partial results).
+
+### Execution (2026-11-06)
+
+- `graphqlEngine.create({ resolvers, container?, pipeline? })` builds the schema and compiles
+  every resolver method once; `runtime.execute({ query, variables, operationName }, prepare?)`
+  runs one operation and never throws.
+- Each operation runs in its own `asl.run('graphql')`. The resolvers are compiled with
+  `joinScope: true` (leyyo/core 4.1.53), so they run in that context, not in one of their own.
+- The app's middleware of the `graphql` context runs once per operation: enrichers, then request
+  checks, then its interceptors around the whole operation. The resolvers are compiled with an
+  empty pipeline (the app's duration settings only), so they run their class's and method's
+  middleware alone.
+- An app check of the `input` stage is refused at `create` (`leyyo.graphql.app-input-check`): an
+  operation has no single input. Put it on the resolvers.
+- `@Public`: the app's security middleware is left out only when every root field of the
+  operation is `@Public` (on its method or its class); introspection fields (`__*`) count as
+  public. One private root field and it runs.
+- A field resolver reads its parent with `graphqlEngine.parentOf(ctx)`: what the parent's
+  resolver sent, as plain data. It is kept per call (a `WeakMap` of the handler context), never in
+  the shared context, so sibling fields running at once never see each other's parent.
+- Errors: a failed call becomes a `GraphQLError` with
+  `extensions: { name, status, params, correlationId }`, never a code; 5xx with `Internal error`
+  and `InternalError` only. An app middleware that refuses ends the operation without `data`.
+  Syntax and validation errors come from graphql-js as they are.
 
 ### Resolvers (2026-11-06)
 

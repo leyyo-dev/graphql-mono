@@ -1,0 +1,231 @@
+import { describe, expect, it } from 'vitest';
+import {
+  asl,
+  BaseError,
+  Container,
+  defineCheck,
+  defineEnricher,
+  defineLiteral,
+  DeveloperError,
+  Field,
+  ForbiddenError,
+  Input,
+  NotFoundError,
+  Output,
+  PipelineSettings,
+  Public,
+  setFqn,
+  token,
+  type AnyClass,
+  type HandlerContext,
+} from '@leyyo/core';
+import {
+  graphqlEngine,
+  GraphqlField,
+  GraphqlMutation,
+  GraphqlQuery,
+  GraphqlResolver,
+  type GraphqlRuntime,
+} from '@leyyo/graphql';
+
+// samet-define:literal
+const ITEMS = ['pending', 'in-progress'] as const;
+type TaskStatus = (typeof ITEMS)[number];
+const TaskStatusItems: readonly [TaskStatus, ...TaskStatus[]] = ITEMS;
+defineLiteral(TaskStatusItems, 'engine_test.TaskStatus');
+
+const USER = token<string>('engine_test.User');
+const calls: string[] = [];
+
+const identifyDef = defineEnricher({ fqn: 'engine_test.Identify', contexts: ['graphql'] });
+const HEADER = token<string>('engine_test.Header');
+identifyDef.setCallback((ctx) => {
+  calls.push('identify');
+  ctx.set(USER, ctx.find(HEADER) ?? 'nobody');
+});
+
+const guardDef = defineCheck({
+  fqn: 'engine_test.Guard',
+  contexts: ['graphql'],
+  tags: ['security'],
+  failure: ForbiddenError,
+});
+guardDef.setCallback(() => {
+  calls.push('guard');
+  return asl.find(USER) !== 'nobody';
+});
+
+const inputCheckDef = defineCheck({
+  fqn: 'engine_test.InputCheck',
+  contexts: ['graphql'],
+  stage: 'input',
+  failure: ForbiddenError,
+});
+inputCheckDef.setCallback(() => true);
+
+class TaskDto {
+  @Field('integer') id!: number;
+  @Field('engine_test.TaskStatus') status!: TaskStatus;
+  @Field('date') dueAt!: Date;
+}
+setFqn(TaskDto, 'engine_test.TaskDto');
+
+class TaskIdDto {
+  @Field('integer') id!: number;
+}
+setFqn(TaskIdDto, 'engine_test.TaskIdDto');
+
+@GraphqlResolver(TaskDto)
+class TaskResolver {
+  @GraphqlQuery()
+  @Output('engine_test.TaskDto[]')
+  tasks(): TaskDto[] {
+    calls.push(`tasks as ${String(asl.find(USER))}`);
+    return [{ id: 1, status: 'in-progress', dueAt: new Date('2026-11-06T09:30:00.000Z') }];
+  }
+
+  @GraphqlQuery()
+  @Input(TaskIdDto)
+  @Output(TaskDto)
+  task(input: TaskIdDto): TaskDto {
+    throw new NotFoundError({ entity: 'task', id: input.id });
+  }
+
+  @GraphqlQuery()
+  @Output('string')
+  broken(): string {
+    throw new BaseError('database password is wrong');
+  }
+
+  @GraphqlQuery()
+  @Public()
+  @Output('string')
+  health(): string {
+    return 'ok';
+  }
+
+  @GraphqlMutation()
+  @Input(TaskIdDto)
+  @Output('integer')
+  closeTask(input: TaskIdDto): number {
+    return input.id;
+  }
+
+  @GraphqlField()
+  @Output('string')
+  label(_input: unknown, ctx: HandlerContext): string {
+    const task = graphqlEngine.parentOf(ctx) as { id: number };
+    calls.push(`label as ${String(asl.find(USER))}`);
+    return `task ${String(task.id)}`;
+  }
+}
+
+function runtime(...middleware: ('identify' | 'guard' | 'input')[]): GraphqlRuntime {
+  const settings = new PipelineSettings();
+  for (const name of middleware) {
+    settings.use(name === 'identify' ? identifyDef : name === 'guard' ? guardDef : inputCheckDef);
+  }
+  const resolvers: AnyClass[] = [TaskResolver];
+  return graphqlEngine.create({
+    resolvers,
+    container: new Container({ classes: resolvers }),
+    pipeline: settings,
+  });
+}
+
+describe('[6.1] operations', () => {
+  it('[6.1.1] runs a query: enum names, ISO times and field resolvers with their parent', async () => {
+    const result = await runtime().execute({ query: '{ tasks { id status dueAt label } }' });
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      tasks: [{ id: 1, status: 'IN_PROGRESS', dueAt: '2026-11-06T09:30:00.000Z', label: 'task 1' }],
+    });
+  });
+
+  it('[6.1.2] runs a mutation with its arguments through the input pipeline', async () => {
+    const result = await runtime().execute({
+      query: 'mutation Close($id: Int!) { closeTask(id: $id) }',
+      variables: { id: 7 },
+    });
+    expect(result.data).toEqual({ closeTask: 7 });
+  });
+
+  it('[6.1.3] answers a refused call with its name, status and params, never a code', async () => {
+    const result = await runtime().execute({ query: '{ task(id: 3) { id } }' });
+    expect(result.data).toEqual({ task: null });
+    const [error] = result.errors ?? [];
+    expect(error?.path).toEqual(['task']);
+    expect(error?.extensions).toMatchObject({
+      name: 'NotFoundError',
+      status: 404,
+      params: { entity: 'task', id: 3 },
+    });
+    expect(error?.extensions['correlationId']).toBeTypeOf('string');
+    expect(error?.extensions).not.toHaveProperty('code');
+  });
+
+  it('[6.1.4] hides the message of a 5xx and keeps the other fields', async () => {
+    const result = await runtime().execute({ query: '{ broken health }' });
+    expect(result.data).toEqual({ broken: null, health: 'ok' });
+    const [error] = result.errors ?? [];
+    expect(error?.message).toBe('Internal error');
+    expect(error?.extensions).toMatchObject({ name: 'InternalError', status: 500 });
+  });
+
+  it('[6.1.5] runs the app middleware once per operation, in the context the resolvers share', async () => {
+    calls.length = 0;
+    const result = await runtime('identify', 'guard').execute(
+      { query: '{ tasks { label } again: tasks { id } }' },
+      (ctx) => {
+        ctx.set(HEADER, 'ada');
+      },
+    );
+    expect(result.errors).toBeUndefined();
+    expect(calls).toEqual(['identify', 'guard', 'tasks as ada', 'tasks as ada', 'label as ada']);
+  });
+
+  it('[6.1.6] ends the operation when an app check refuses it', async () => {
+    const result = await runtime('identify', 'guard').execute({ query: '{ tasks { id } }' });
+    expect(result.data).toBeUndefined();
+    expect(result.errors?.[0]?.extensions).toMatchObject({ name: 'ForbiddenError', status: 403 });
+  });
+
+  it('[6.1.7] leaves out the app security middleware only when every root field is public', async () => {
+    calls.length = 0;
+    const open = await runtime('identify', 'guard').execute({ query: '{ health __typename }' });
+    expect(open.data).toEqual({ health: 'ok', __typename: 'Query' });
+    expect(calls).toEqual(['identify']);
+    const mixed = await runtime('identify', 'guard').execute({ query: '{ health tasks { id } }' });
+    expect(mixed.errors?.[0]?.extensions).toMatchObject({ status: 403 });
+  });
+
+  it('[6.1.8] answers syntax and validation errors without running anything', async () => {
+    calls.length = 0;
+    const syntax = await runtime('identify').execute({ query: '{ tasks {' });
+    expect(syntax.errors?.[0]?.message).toContain('Syntax Error');
+    const invalid = await runtime('identify').execute({ query: '{ nothing }' });
+    expect(invalid.errors?.[0]?.message).toContain('nothing');
+    expect(calls).toEqual([]);
+  });
+
+  it('[6.1.9] runs every operation in a graphql context of its own', async () => {
+    let seen: string | undefined;
+    await runtime().execute({ query: '{ health }' }, () => {
+      seen = asl.kind;
+    });
+    expect(seen).toBe('graphql');
+  });
+});
+
+describe('[6.2] mistakes', () => {
+  it('[6.2.1] refuses an app check of the input stage', () => {
+    let error: unknown;
+    try {
+      runtime('input');
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(DeveloperError);
+    expect((error as DeveloperError).code).toBe('leyyo.graphql.app-input-check');
+  });
+});

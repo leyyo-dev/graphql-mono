@@ -104,8 +104,8 @@ describe('[5.1] schema', () => {
     expect(block('type Query')).toBe(
       [
         'type Query {',
-        '  orders(status: OrderStatus, limit: Int!): [Order!]!',
-        '  orderPage: OrderPage!',
+        '  orders(status: OrderStatus, limit: Int!): [Order!]',
+        '  orderPage: OrderPage',
         '}',
       ].join('\n'),
     );
@@ -149,8 +149,8 @@ describe('[5.1] schema', () => {
     expect(block('type OrderPage')).toContain('items: [Order!]!');
   });
 
-  it('[5.1.7] adds field resolvers to the type of their resolver', () => {
-    expect(block('type Order')).toContain('isLate(input: String!): Boolean!');
+  it('[5.1.7] adds field resolvers to the type of their resolver, nullable like every resolver field', () => {
+    expect(block('type Order')).toContain('isLate(input: String!): Boolean\n');
   });
 });
 
@@ -200,11 +200,11 @@ describe('[5.2] names', () => {
     expect(text).toContain(
       [
         'type Query {',
-        '  a: Customer!',
-        '  b: Customer001!',
-        '  c: Item!',
-        '  d: Item002!',
-        '  e: Item003!',
+        '  a: Customer',
+        '  b: Customer001',
+        '  c: Item',
+        '  d: Item002',
+        '  e: Item003',
         '}',
       ].join('\n'),
     );
@@ -221,7 +221,7 @@ describe('[5.2] names', () => {
     }
 
     const text = printSchema(schemaBuilder.build([GenericResolver]));
-    expect(text).toContain('mixed: Generics001!');
+    expect(text).toContain('mixed: Generics001\n');
     expect(text).toContain('type Generics001 {\n  items: [JSON!]!');
   });
 
@@ -238,7 +238,7 @@ describe('[5.2] names', () => {
       }
     }
 
-    expect(printSchema(schemaBuilder.build([ReservedResolver]))).toContain('q: Query001!');
+    expect(printSchema(schemaBuilder.build([ReservedResolver]))).toContain('q: Query001\n');
   });
 });
 

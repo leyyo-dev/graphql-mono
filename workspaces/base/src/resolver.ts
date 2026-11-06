@@ -119,6 +119,8 @@ export const GraphqlField = fieldDef.factory((name?: string) =>
 
 /** One resolver method, as the schema builder and the executor see it. */
 export interface GraphqlEndpoint {
+  /** The `@GraphqlResolver` class of the method. */
+  readonly host: AnyClass;
   readonly member: string;
   readonly kind: GraphqlOperationKind;
   /** The field name in the schema. */
@@ -180,6 +182,7 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
     }
     seen.add(key);
     endpoints.push({
+      host: cls,
       member,
       kind,
       name,

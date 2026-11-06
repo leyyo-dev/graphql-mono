@@ -72,6 +72,20 @@ Types are named after the last segment of their FQN without `Dto` (`shop.order.O
 `Order`), inputs with `Input`, generics after their arguments (`Page<OrderDto>` → `OrderPage`). A
 name taken by another type gets a number from a counter of the schema (`Order001`).
 
+## Running operations
+
+```ts
+import { graphqlEngine } from '@leyyo/graphql';
+
+const runtime = graphqlEngine.create({ resolvers: [OrderResolver] });
+const result = await runtime.execute({ query: '{ orders { id status } }' });
+```
+
+Each operation runs in its own `graphql` context: the app's middleware once, then every resolver
+with its own middleware, in that context. A failed resolver nulls only its field; its error has
+`extensions: { name, status, params, correlationId }`. A field resolver reads its parent with
+`graphqlEngine.parentOf(ctx)`.
+
 ## Enum names
 
 GraphQL enum values must be names, so the kebab-case values of literals and string enums are

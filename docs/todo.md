@@ -18,10 +18,11 @@ None now; the engine, the middleware level and the context are decided in `docs/
   itself is done, with `UnknownEnumNameError`).
 - Done: the `resolver` stereotype, `@GraphqlResolver`, `@GraphqlQuery`, `@GraphqlMutation`,
   `@GraphqlField` and `resolversOf`.
-- Running a resolver through `compileHandler` in the `graphql` context: enrichers, checks,
-  security, input pipeline, interceptors, output cast; `@Timeout` and durations per operation.
-- Errors as `extensions: { name, status, params }`, never a code (`err.1.1`); 5xx with the generic
-  message only; partial results (`data` and `errors`).
+- Done: `graphqlEngine.create` / `runtime.execute`: one `graphql` context per operation, the app's
+  middleware once, resolvers through `compileHandler` with `joinScope`, errors as
+  `extensions: { name, status, params }`, partial results, `parentOf` for field resolvers.
+- Execution, still open: `@Timeout` and durations per operation (each resolver has its own now);
+  the language of error texts (`callLanguage`) as in HTTP.
 - A DataLoader per request (ASL `memo`), batching field resolvers onto `getMany` of repositories.
 - Lists (`pag`): the `{ items, pagination }` type and the `FilterRequest` input.
 - Limits: query depth and complexity; introspection off in production.

@@ -1,0 +1,283 @@
+import {
+  asl,
+  compileHandler,
+  DeveloperError,
+  HandlerContext,
+  logger,
+  pipeline as globalPipeline,
+  PipelineSettings,
+  registry,
+  toErrorResult,
+  type AnyClass,
+  type Container,
+  type HandlerPlan,
+  type HandlerResult,
+} from '@leyyo/core';
+import {
+  execute,
+  getOperationAST,
+  GraphQLError,
+  parse,
+  validate,
+  type DocumentNode,
+  type ExecutionResult,
+  type GraphQLFieldResolver,
+  type GraphQLSchema,
+  type OperationDefinitionNode,
+  type SelectionSetNode,
+} from 'graphql';
+import { resolversOf, type GraphqlEndpoint } from './resolver.ts';
+import { schemaBuilder } from './schema-builder.ts';
+
+/** Options of `graphqlEngine.create`. */
+export interface GraphqlEngineOptions {
+  /** The `@GraphqlResolver` classes of the service. */
+  readonly resolvers: readonly AnyClass[];
+  /** Where the resolver instances come from; the global container by default. */
+  readonly container?: Container;
+  /** The application's middleware and duration settings; the global `pipeline` by default. */
+  readonly pipeline?: PipelineSettings;
+}
+
+/** One GraphQL request, as a transport reads it from HTTP. */
+export interface GraphqlRequest {
+  readonly query: string;
+  readonly variables?: Readonly<Record<string, unknown>>;
+  readonly operationName?: string;
+}
+
+/** The schema of a service and how to run operations on it; made once at startup. */
+export interface GraphqlRuntime {
+  readonly schema: GraphQLSchema;
+  /**
+   * Runs one operation in its own `graphql` context: the app's enrichers and request checks once
+   * (its security middleware left out when every root field is `@Public`), its interceptors
+   * around the operation, then each resolver with its own middleware in the same context. Never
+   * throws: errors are in `errors`, with `extensions: { name, status, params }`. `prepare` lets
+   * the transport put its own data into the context before the middleware runs.
+   */
+  execute(
+    request: GraphqlRequest,
+    prepare?: (ctx: HandlerContext) => void,
+  ): Promise<ExecutionResult>;
+}
+
+/** Makes the GraphQL runtime of a service from its resolvers. */
+export interface GraphqlEngine {
+  /**
+   * Builds the schema and compiles every resolver method once.
+   * @throws {DeveloperError} `leyyo.graphql.app-input-check` when the app has a check of the
+   * `input` stage for `graphql` (an operation has no single input), and the errors of
+   * `schemaBuilder.build` and `compileHandler`.
+   */
+  create(options: GraphqlEngineOptions): GraphqlRuntime;
+  /**
+   * The parent object of a `@GraphqlField` call: what the resolver of the parent sent, as plain
+   * data (`total(_input, ctx) { const order = graphqlEngine.parentOf(ctx) as OrderView; ... }`).
+   * `undefined` outside a field resolver.
+   */
+  parentOf(ctx: HandlerContext): unknown;
+}
+
+const CONTEXT = 'graphql';
+
+/** The fields at the root of an operation, fragments included. */
+function rootFieldsOf(document: DocumentNode, operation: OperationDefinitionNode): string[] {
+  const fragments = new Map(
+    document.definitions.flatMap((d) =>
+      d.kind === 'FragmentDefinition' ? [[d.name.value, d.selectionSet] as const] : [],
+    ),
+  );
+  const names: string[] = [];
+  const walk = (set: SelectionSetNode, seen: Set<string>): void => {
+    for (const selection of set.selections) {
+      if (selection.kind === 'Field') {
+        names.push(selection.name.value);
+      } else if (selection.kind === 'InlineFragment') {
+        walk(selection.selectionSet, seen);
+      } else if (!seen.has(selection.name.value)) {
+        seen.add(selection.name.value);
+        const fragment = fragments.get(selection.name.value);
+        if (fragment !== undefined) {
+          walk(fragment, seen);
+        }
+      }
+    }
+  };
+  walk(operation.selectionSet, new Set());
+  return names;
+}
+
+/** A failed result as a GraphQL error: the public error, never a code. */
+function toGraphqlError(result: HandlerResult & { readonly ok: false }): GraphQLError {
+  const { name, message, params, correlationId } = result.body;
+  return new GraphQLError(message, {
+    extensions: {
+      name,
+      status: result.status,
+      params,
+      ...(correlationId === undefined ? {} : { correlationId }),
+    },
+  });
+}
+
+class GraphqlRuntimeImpl implements GraphqlRuntime {
+  readonly schema: GraphQLSchema;
+  private readonly _settings: PipelineSettings;
+  /** Whether a root field (`query:orders`) is `@Public`, on its method or its class. */
+  private readonly _public = new Map<string, boolean>();
+
+  constructor(
+    options: GraphqlEngineOptions,
+    private readonly _parents: WeakMap<HandlerContext, unknown>,
+  ) {
+    this._settings = options.pipeline ?? globalPipeline;
+    const app = this._appMiddleware(false);
+    const inputCheck = app.find((m) => m.def.middlewareKind === 'check' && m.def.stage === 'input');
+    if (inputCheck !== undefined) {
+      throw new DeveloperError(
+        'leyyo.graphql.app-input-check',
+        `@${inputCheck.def.fqn} checks the input, but a GraphQL operation has no single input; put it on the resolvers`,
+        { middleware: inputCheck.def.fqn },
+      );
+    }
+    // Resolvers run only their own middleware: the app's runs once per operation.
+    const resolverSettings = new PipelineSettings().configure({
+      durationLimits: this._settings.durationLimits,
+      ...(this._settings.onDuration === undefined ? {} : { onDuration: this._settings.onDuration }),
+    });
+    const compile = (endpoint: GraphqlEndpoint): HandlerPlan =>
+      compileHandler(endpoint.host, endpoint.member, {
+        pipeline: resolverSettings,
+        joinScope: true,
+        ...(options.container === undefined ? {} : { container: options.container }),
+      });
+    const publicDef = registry.find('leyyo.core.Public');
+    for (const cls of options.resolvers) {
+      const marks = publicDef === undefined ? [] : registry.decoratorsOf(cls, { def: publicDef });
+      for (const endpoint of resolversOf(cls)) {
+        if (endpoint.kind !== 'field') {
+          this._public.set(
+            `${endpoint.kind}:${endpoint.name}`,
+            marks.some((m) => m.member === undefined || m.member === endpoint.member),
+          );
+        }
+      }
+    }
+    this.schema = schemaBuilder.build(options.resolvers, {
+      resolve: (endpoint) => this._resolver(compile(endpoint)),
+    });
+  }
+
+  execute(
+    request: GraphqlRequest,
+    prepare?: (ctx: HandlerContext) => void,
+  ): Promise<ExecutionResult> {
+    return asl.run(CONTEXT, () => this._operation(request, prepare));
+  }
+
+  private async _operation(
+    request: GraphqlRequest,
+    prepare: ((ctx: HandlerContext) => void) | undefined,
+  ): Promise<ExecutionResult> {
+    let document: DocumentNode;
+    try {
+      document = parse(request.query);
+    } catch (e) {
+      return { errors: [e instanceof GraphQLError ? e : new GraphQLError(String(e))] };
+    }
+    const problems = validate(this.schema, document);
+    if (problems.length > 0) {
+      return { errors: problems };
+    }
+    const operation = getOperationAST(document, request.operationName);
+    if (operation === null || operation === undefined) {
+      return { errors: [new GraphQLError('The request has no operation to run')] };
+    }
+    const kind = operation.operation;
+    const isPublic = rootFieldsOf(document, operation).every(
+      (name) => name.startsWith('__') || this._public.get(`${kind}:${name}`) === true,
+    );
+    const ctx = new HandlerContext({
+      context: CONTEXT,
+      host: GraphqlRuntimeImpl,
+      member: operation.name?.value ?? kind,
+      raw: request,
+    });
+    const run = (): Promise<ExecutionResult> =>
+      Promise.resolve(
+        execute({
+          schema: this.schema,
+          document,
+          ...(request.variables === undefined ? {} : { variableValues: request.variables }),
+          ...(request.operationName === undefined ? {} : { operationName: request.operationName }),
+        }),
+      );
+    try {
+      prepare?.(ctx);
+      const app = this._appMiddleware(isPublic);
+      for (const m of app.filter((i) => i.def.middlewareKind === 'enricher')) {
+        await m.def.invoke(ctx, m.options);
+      }
+      for (const m of app.filter((i) => i.def.middlewareKind === 'check')) {
+        await m.def.$leyyo.enforce(ctx, m.options);
+      }
+      const call = app
+        .filter((i) => i.def.middlewareKind === 'interceptor')
+        .reduceRight<() => Promise<unknown>>(
+          (next, m) => () => m.def.invoke(ctx, m.options, next),
+          run,
+        );
+      return (await call()) as ExecutionResult;
+    } catch (e) {
+      const result = toErrorResult(e, asl.correlationId);
+      if (!result.ok) {
+        const log = logger.named(GraphqlRuntimeImpl);
+        const fields = { context: CONTEXT, target: ctx.member, status: result.status };
+        if (result.status >= 500) {
+          log.error('operation failed', result.error, fields);
+        } else {
+          log.debug('operation refused', result.error, fields);
+        }
+        return { errors: [toGraphqlError(result)] };
+      }
+      return { errors: [new GraphQLError('Internal error')] };
+    }
+  }
+
+  /** The app's middleware of the `graphql` context, without its security middleware when public. */
+  private _appMiddleware(isPublic: boolean): PipelineSettings['middleware'] {
+    return this._settings.middleware.filter(
+      (m) =>
+        (m.def.contexts ?? []).includes(CONTEXT) && !(isPublic && m.def.tags.includes('security')),
+    );
+  }
+
+  /** The resolve function of a resolver method: its plan, with the parent object for fields. */
+  private _resolver(plan: HandlerPlan): GraphQLFieldResolver<unknown, unknown> {
+    return async (source, args) => {
+      const result = await plan.invoke(args, (ctx) => {
+        this._parents.set(ctx, source);
+      });
+      if (!result.ok) {
+        throw toGraphqlError(result);
+      }
+      return result.body;
+    };
+  }
+}
+
+class GraphqlEngineImpl implements GraphqlEngine {
+  private readonly _parents = new WeakMap<HandlerContext, unknown>();
+
+  create(options: GraphqlEngineOptions): GraphqlRuntime {
+    return new GraphqlRuntimeImpl(options, this._parents);
+  }
+
+  parentOf(ctx: HandlerContext): unknown {
+    return this._parents.get(ctx);
+  }
+}
+
+/** Makes the GraphQL runtime of a service and gives field resolvers their parent object. */
+export const graphqlEngine: GraphqlEngine = new GraphqlEngineImpl();

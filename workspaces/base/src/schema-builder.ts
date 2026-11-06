@@ -28,6 +28,7 @@ import {
   GraphQLString,
   type GraphQLFieldConfig,
   type GraphQLFieldConfigArgumentMap,
+  type GraphQLFieldResolver,
   type GraphQLInputType,
   type GraphQLNamedType,
   type GraphQLOutputType,
@@ -35,6 +36,15 @@ import {
 } from 'graphql';
 import { graphqlEnum } from './graphql-enum.ts';
 import { resolversOf, type GraphqlEndpoint } from './resolver.ts';
+
+/** Options of `schemaBuilder.build`. */
+export interface SchemaBuildOptions {
+  /**
+   * The resolve function of a resolver method's field; without it the fields have none (a schema
+   * for documents and tests). The executor gives one that runs the method's handler plan.
+   */
+  readonly resolve?: (endpoint: GraphqlEndpoint) => GraphQLFieldResolver<unknown, unknown>;
+}
 
 /** Builds the GraphQL schema of a service from its resolver classes. */
 export interface SchemaBuilder {
@@ -46,7 +56,7 @@ export interface SchemaBuilder {
    * @throws {DeveloperError} `leyyo.graphql.no-query` when no resolver has a `@GraphqlQuery`
    * (GraphQL needs one), and the errors of `resolversOf`.
    */
-  build(resolvers: readonly AnyClass[]): GraphQLSchema;
+  build(resolvers: readonly AnyClass[], options?: SchemaBuildOptions): GraphQLSchema;
 }
 
 /** Which side a type describes: arguments are input types, results output types. */
@@ -102,7 +112,10 @@ class SchemaBuild {
   private _clashes = 0;
   private _generics = 0;
 
-  constructor(private readonly _resolvers: readonly AnyClass[]) {}
+  constructor(
+    private readonly _resolvers: readonly AnyClass[],
+    private readonly _options: SchemaBuildOptions,
+  ) {}
 
   schema(): GraphQLSchema {
     const endpoints = this._resolvers.flatMap((cls) => resolversOf(cls));
@@ -150,11 +163,14 @@ class SchemaBuild {
 
   private _endpointField(endpoint: GraphqlEndpoint): GraphQLFieldConfig<unknown, unknown> {
     return {
+      // A resolver call can fail on its own, so its field is nullable: the error nulls only it,
+      // and the other fields of the answer stay (partial results).
       type:
         endpoint.output === undefined
           ? JSON_SCALAR
-          : (this._type(endpoint.output, 'output') as GraphQLOutputType),
+          : (this._nullable(this._type(endpoint.output, 'output')) as GraphQLOutputType),
       args: this._args(endpoint.input),
+      ...(this._options.resolve === undefined ? {} : { resolve: this._options.resolve(endpoint) }),
     };
   }
 
@@ -173,6 +189,11 @@ class SchemaBuild {
         { type: this._type(field, 'input') as GraphQLInputType },
       ]),
     );
+  }
+
+  /** The type without its outer non-null. */
+  private _nullable(type: GraphQLType): GraphQLType {
+    return type instanceof GraphQLNonNull ? (type.ofType as GraphQLType) : type;
   }
 
   /** A type with its nullability: non-null unless it allows `undefined`. */
@@ -419,8 +440,8 @@ class SchemaBuild {
 }
 
 class SchemaBuilderImpl implements SchemaBuilder {
-  build(resolvers: readonly AnyClass[]): GraphQLSchema {
-    return new SchemaBuild(resolvers).schema();
+  build(resolvers: readonly AnyClass[], options: SchemaBuildOptions = {}): GraphQLSchema {
+    return new SchemaBuild(resolvers, options).schema();
   }
 }
 

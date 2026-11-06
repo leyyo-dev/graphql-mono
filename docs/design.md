@@ -1,0 +1,76 @@
+# Design
+
+The GraphQL layer of leyyo: resolvers on the DI of `@leyyo/core`, with its validators, pipes and
+middleware (enrichers, checks, interceptors, security) in the `graphql` context.
+
+## Decisions
+
+### Callers (2026-11-06)
+
+- Only front ends call GraphQL. Services never call each other through GraphQL: there is no
+  `graphql-client` context and no client package.
+- Every request comes through the gateway, which only routes: each service serves its own schema
+  at `/{basic-name}/graphql`, and the front end has one client per service. No federation or
+  stitching, so no subgraph directives (`@key`, `_entities`) and nothing GraphQL-specific in
+  gateway-mono. Type names only need to be unique within one service's schema.
+- A client (front end, mobile, ...) that calls several services at once sends their GraphQL
+  requests through the gateway's bulk (`POST /bulk`): each entry is a plain
+  `POST /{basic-name}/graphql` with `{ query, variables, operationName }` and goes through the same
+  checks as a normal request; the answer of an entry is the service's GraphQL answer as it is.
+  Several queries to one service are one operation with several root fields, not several entries.
+- The server takes one operation per request; no array batching (Apollo's `BatchHttpLink`). The
+  bulk covers it.
+- On the front end the GraphQL client goes through `HttpClient`, so the bulk interceptor of the
+  org's Angular library collects its requests like any other; the enum translation runs in the
+  GraphQL client's link, above `HttpClient`, so it doesn't depend on the bulk.
+- Only answers that come whole go through the bulk: no `@defer` / `@stream` and no subscriptions
+  there.
+
+### Enum and literal values (2026-11-06)
+
+GraphQL enum values must be names (`[_A-Za-z][_0-9A-Za-z]*`), so the kebab-case values of
+literals and string enums (`'in-progress'`, `'not-eq'`, `'2fa'`) are published as GraphQL enums
+with converted names.
+
+- The conversion is `graphqlEnum` (class `GraphqlEnum`):
+  ```ts
+  interface GraphqlEnum {
+    /** The GraphQL names of the values: `'in-progress'` → `'IN_PROGRESS'`, `'2fa'` → `'_2FA'`. */
+    from(...values: string[]): string[];
+    /** The values of the names, checked against `items`. */
+    to<L extends string>(items: readonly L[], ...names: string[]): L[];
+  }
+  ```
+- `from`: upper case, `-` → `_`, and a leading `_` when the value starts with a digit. A
+  kebab-case value never starts with `-`, so a leading `_` comes only from the prefix and the
+  conversion is one to one (an `X_` prefix would not be: `'x-2fa'` and `'2fa'` both give `X_2FA`).
+  Only `__` is reserved in GraphQL; upper case also keeps `TRUE`, `FALSE`, `NULL` valid.
+- Every value must be kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`); the schema builder refuses another
+  one with a `DeveloperError`, so names never collide.
+- `to` checks the names against the literal's `{Domain}Items` and infers `L` from them; never a
+  bare cast.
+- On the server, graphql-js maps the values itself (`GraphQLEnumType` with
+  `values: { IN_PROGRESS: { value: 'in-progress' } }`): resolvers take and return `'in-progress'`.
+  The schema builder calls `from` once to name the values.
+- The front end translates at its boundary: a generic link or interceptor walks each response
+  with the query document and the schema (`TypeInfo`) and turns enum names back, and turns
+  variables into names. Application code always sees `'in-progress'`, as in the types packages
+  and in REST.
+- `graphqlEnum` lives in `@leyyo/graphql` only. The front end writes the same conversion itself,
+  in the org's Angular library (the leyyo `web.1.2`, `web.1.3`: a front end installs no runtime
+  package of the backend, and `one.1.1.1` would make a shared package load `@leyyo/core`). This
+  section is the rule both sides follow; both test it with the same cases. Decided 2026-11-06,
+  instead of a shared `@leyyo/graphql-common`.
+- Types the front end needs later (e.g. the shape of an error's `extensions`) go into a
+  `@leyyo/graphql-types` package, types only, without a guard (`mon.2.1`, `one.1.1.3`).
+
+### Packages (2026-11-06)
+
+| Folder            | Package               | Role                                                                 |
+| ----------------- | --------------------- | -------------------------------------------------------------------- |
+| `workspaces/base` | `@leyyo/graphql`      | resolvers, the schema builder, running them in the `graphql` context |
+| `workspaces/http` | `@leyyo/graphql-http` | the `/graphql` endpoint on the `http-server` of `@leyyo/server`      |
+
+No `graphql-contracts` (nothing shared between backends) and no `graphql-types` yet. The standard
+queries and mutations of an entity belong to leyyo/entity-mono (`@leyyo/entity-graphql`), as
+`@leyyo/entity-http` does for REST.

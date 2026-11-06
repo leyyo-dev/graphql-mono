@@ -1,0 +1,54 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                                     ░██                 ░██
+                                     ░██                 ░██
+ ░████████░██░████░██████  ░████████ ░████████  ░████████░██
+░██    ░██░███         ░██ ░██    ░██░██    ░██░██    ░██░██
+░██    ░██░██     ░███████ ░██    ░██░██    ░██░██    ░██░██
+░██   ░███░██    ░██   ░██ ░███   ░██░██    ░██░██   ░███░██
+ ░█████░██░██     ░█████░██░██░█████ ░██    ░██ ░█████░██░██
+       ░██                 ░██                        ░██
+ ░███████                  ░██                        ░██
+
+░█████████████  ░███████ ░████████  ░███████
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██░██    ░██░██    ░██░██    ░██
+░██   ░██   ░██ ░███████ ░██    ░██ ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 monorepo
+
+🟦 typescript
+
+🟥 x-monorepo
+
+# @leyyo/graphql-mono
+
+GraphQL for the Leyyo platform: resolvers on the DI of `@leyyo/core`, with its validators, pipes
+and middleware (enrichers, checks, interceptors, security) in the `graphql` context, served over
+HTTP behind the gateway. All workspaces share one version.
+
+The design is in [`docs/design.md`](docs/design.md), what is still to build in
+[`docs/todo.md`](docs/todo.md).
+
+| Workspace | Folder            | Package               | What it is                                                           |
+| --------- | ----------------- | --------------------- | -------------------------------------------------------------------- |
+| base      | `workspaces/base` | `@leyyo/graphql`      | resolvers, the schema builder, running them in the `graphql` context |
+| http      | `workspaces/http` | `@leyyo/graphql-http` | the `/graphql` endpoint on the `http-server` of `@leyyo/server`      |
+
+## Commands
+
+| Command                    | What it does                                                           |
+| -------------------------- | ---------------------------------------------------------------------- |
+| `npm run check`            | typecheck, lint, format check, knip and the tests                      |
+| `npm run build`            | builds every workspace into its `dist/`                                |
+| `npm test`                 | runs the tests of every workspace                                      |
+| `npm run test:dist`        | runs the tests against the built `dist/` output                        |
+| `npm run fix`              | formats and fixes lint problems                                        |
+| `leyyo commit "<message>"` | commits everything, raising the version of every workspace when needed |
+| `leyyo publish`            | pushes, tests, builds and publishes every workspace the registry lacks |

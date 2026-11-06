@@ -35,7 +35,8 @@ meets the types. This holds for every rule below.
    not a DTO is one argument, `input`.
 8. Scalars: `string`, `text` → `String`; `integer` → `Int`; `number` → `Float`; `boolean` →
    `Boolean`; `date` → `DateTime` (ISO 8601 in UTC). Other registered types by their JSON Schema
-   type (`Url`, `Email` → `String`).
+   type (`Url`, `Email` → `String`). An id of text or integer (`text | integer`, as `EntityId`
+   is sent) is `ID`.
 9. Nullability: a type without `undefined` is non-null (`!`); `T | undefined` is nullable.
    A field with a resolver (`@GraphqlQuery`, `@GraphqlMutation`, `@GraphqlField`) is nullable at
    its top: its call can fail on its own, and its error then nulls only that field, so the rest

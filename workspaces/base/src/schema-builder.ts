@@ -19,6 +19,7 @@ import {
   GraphQLBoolean,
   GraphQLEnumType,
   GraphQLFloat,
+  GraphQLID,
   GraphQLInputObjectType,
   GraphQLInt,
   GraphQLList,
@@ -414,6 +415,9 @@ class SchemaBuild {
       case 'literal':
         return this._literalScalar([node.value]);
       case 'union':
+        if (this._isId(node.items)) {
+          return GraphQLID;
+        }
         return node.items.every((i) => i.kind === 'literal')
           ? this._literalScalar(node.items.map((i) => i.value))
           : JSON_SCALAR;
@@ -421,6 +425,17 @@ class SchemaBuild {
       case 'intersection':
         return JSON_SCALAR;
     }
+  }
+
+  /** Whether a union is an id: a text or an integer (`text | integer`, as `EntityId` is sent). */
+  private _isId(items: readonly TypeNode[]): boolean {
+    const names = new Set(items.map((i) => (i.kind === 'ref' ? i.name : '')));
+    const isText = names.has('text') || names.has('string');
+    return (
+      isText &&
+      names.has('integer') &&
+      [...names].every((n) => ['text', 'string', 'integer'].includes(n))
+    );
   }
 
   /** The scalar of inline literal values: their common JavaScript type, `JSON` otherwise. */

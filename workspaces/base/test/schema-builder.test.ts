@@ -160,6 +160,24 @@ describe('[5.1] schema', () => {
   it('[5.1.7] adds field resolvers to the type of their resolver, nullable like every resolver field', () => {
     expect(block('type Order')).toContain('isLate(input: String!): Boolean\n');
   });
+  it('[5.1.8] makes an id of text or integer the ID scalar', () => {
+    class KeyDto {
+      @Field('text | integer') id!: string | number;
+      @Field('string | integer | undefined') parentId?: string | number;
+    }
+    setFqn(KeyDto, 'shop.KeyDto');
+
+    @GraphqlResolver()
+    class KeyResolver {
+      @GraphqlQuery() @Output(KeyDto) key(): undefined {
+        return undefined;
+      }
+    }
+
+    expect(printSchema(schemaBuilder.build([KeyResolver]))).toContain(
+      'type Key {\n  id: ID!\n  parentId: ID\n}',
+    );
+  });
 });
 
 describe('[5.2] names', () => {
@@ -222,7 +240,7 @@ describe('[5.2] names', () => {
     @GraphqlResolver()
     class GenericResolver {
       @GraphqlQuery()
-      @Output(generic(PageDto, 'string | integer'))
+      @Output(generic(PageDto, 'string | boolean'))
       mixed(): undefined {
         return undefined;
       }

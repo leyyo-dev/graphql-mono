@@ -50,6 +50,9 @@ graphqlHttp.mount(graphqlEngine.create({ resolvers: [OrderResolver] }));
 // POST /orders-api/graphql  { "query": "{ orders { id } }" }
 ```
 
+Or let the lifecycle do it: add `GraphqlHttpHost` to the container next to `HttpServerHost`, and
+every `@GraphqlResolver` is served at `/graphql`.
+
 - `POST` for every operation, `GET` for queries only (a mutation is 405).
 - `application/graphql-response+json`: 200 with `data`, else the status of the first error; a
   client that asks only for `application/json` gets 200.

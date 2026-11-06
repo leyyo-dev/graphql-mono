@@ -5,6 +5,7 @@ import {
   GraphqlMutation,
   GraphqlQuery,
   GraphqlResolver,
+  resolverClasses,
   resolversOf,
 } from '@leyyo/graphql';
 
@@ -114,6 +115,16 @@ describe('[4.1] resolver methods', () => {
       'query:order',
       'mutation:order',
     ]);
+  });
+  it('[4.1.5] lists every @GraphqlResolver class', () => {
+    @GraphqlResolver()
+    class ListedResolver {
+      @GraphqlQuery()
+      listed(): undefined {
+        return undefined;
+      }
+    }
+    expect(resolverClasses()).toContain(ListedResolver);
   });
 });
 

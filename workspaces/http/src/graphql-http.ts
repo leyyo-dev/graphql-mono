@@ -1,4 +1,4 @@
-import { asl, correlation, DeveloperError, provider } from '@leyyo/core';
+import { asl, correlation, provider, setupError } from '@leyyo/core';
 import { joinPath } from '@leyyo/common-http';
 import type { GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
 import {
@@ -46,9 +46,9 @@ class GraphqlHttpImpl implements GraphqlHttp {
   mount(runtime: GraphqlRuntime, options: GraphqlHttpOptions = {}): readonly HttpProviderRoute[] {
     const server = provider.find(HttpServerProvider);
     if (server === undefined) {
-      throw new DeveloperError(
+      throw setupError(
         'leyyo.graphql.no-server',
-        'graphqlHttp.mount needs an HTTP server; attach one first, e.g. FastifyProvider.create().attach()',
+        'GraphQL needs an HTTP server; attach one first, e.g. FastifyProvider.create().attach()',
       );
     }
     const path = joinPath(server.contextPath, options.path ?? '/graphql');

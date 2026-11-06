@@ -48,6 +48,10 @@ meets the types. This holds for every rule below.
   asks only for `application/json` gets that, with 200 for every operation.
 - The correlation id comes from the request's headers and goes back in the answer's;
   `HTTP_REQUEST` is in the context, so middleware reads the headers as in HTTP.
+- `GraphqlHttpHost` (next to `HttpServerHost` in the container) mounts the runtime of every
+  `@GraphqlResolver` at `/graphql` at bootstrap, before the server starts, as `OpenApiHost` of
+  leyyo/doc-mono does; nothing without resolvers, `leyyo.graphql.no-server` without a server.
+  `graphqlEngine.create()` without `resolvers` takes every registered one (`resolverClasses()`).
 - The routes are the provider's, not the controllers' of `httpServer`: `httpServer.dispatch`
   (the service's own bulk, `@leyyo/app-bulk`) does not see them yet. The gateway's bulk sends
   its entries over the network, so it is not affected.

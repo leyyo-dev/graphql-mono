@@ -13,6 +13,7 @@ export {
   GraphqlMutation,
   GraphqlQuery,
   GraphqlResolver,
+  resolverClasses,
   resolversOf,
   type GraphqlEndpoint,
   type GraphqlOperationKind,

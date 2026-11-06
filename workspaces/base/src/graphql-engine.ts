@@ -26,13 +26,13 @@ import {
   type OperationDefinitionNode,
   type SelectionSetNode,
 } from 'graphql';
-import { resolversOf, type GraphqlEndpoint } from './resolver.ts';
+import { resolverClasses, resolversOf, type GraphqlEndpoint } from './resolver.ts';
 import { schemaBuilder } from './schema-builder.ts';
 
 /** Options of `graphqlEngine.create`. */
 export interface GraphqlEngineOptions {
-  /** The `@GraphqlResolver` classes of the service. */
-  readonly resolvers: readonly AnyClass[];
+  /** The `@GraphqlResolver` classes of the service; every one in the registry by default. */
+  readonly resolvers?: readonly AnyClass[];
   /** Where the resolver instances come from; the global container by default. */
   readonly container?: Container;
   /** The application's middleware and duration settings; the global `pipeline` by default. */
@@ -70,7 +70,7 @@ export interface GraphqlEngine {
    * `input` stage for `graphql` (an operation has no single input), and the errors of
    * `schemaBuilder.build` and `compileHandler`.
    */
-  create(options: GraphqlEngineOptions): GraphqlRuntime;
+  create(options?: GraphqlEngineOptions): GraphqlRuntime;
   /**
    * The parent object of a `@GraphqlField` call: what the resolver of the parent sent, as plain
    * data (`total(_input, ctx) { const order = graphqlEngine.parentOf(ctx) as OrderView; ... }`).
@@ -153,7 +153,8 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         ...(options.container === undefined ? {} : { container: options.container }),
       });
     const publicDef = registry.find('leyyo.core.Public');
-    for (const cls of options.resolvers) {
+    const resolvers = options.resolvers ?? resolverClasses();
+    for (const cls of resolvers) {
       const marks = publicDef === undefined ? [] : registry.decoratorsOf(cls, { def: publicDef });
       for (const endpoint of resolversOf(cls)) {
         if (endpoint.kind !== 'field') {
@@ -164,7 +165,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         }
       }
     }
-    this.schema = schemaBuilder.build(options.resolvers, {
+    this.schema = schemaBuilder.build(resolvers, {
       resolve: (endpoint) => this._resolver(compile(endpoint)),
     });
   }
@@ -270,7 +271,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
 class GraphqlEngineImpl implements GraphqlEngine {
   private readonly _parents = new WeakMap<HandlerContext, unknown>();
 
-  create(options: GraphqlEngineOptions): GraphqlRuntime {
+  create(options: GraphqlEngineOptions = {}): GraphqlRuntime {
     return new GraphqlRuntimeImpl(options, this._parents);
   }
 

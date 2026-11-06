@@ -215,6 +215,10 @@ describe('[6.1] operations', () => {
     });
     expect(seen).toBe('graphql');
   });
+  it('[6.1.10] serves every registered resolver when none are given', async () => {
+    const result = await graphqlEngine.create().execute({ query: '{ health }' });
+    expect(result.data).toEqual({ health: 'ok' });
+  });
 });
 
 describe('[6.2] mistakes', () => {

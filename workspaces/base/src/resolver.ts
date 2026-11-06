@@ -193,3 +193,8 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
   }
   return endpoints;
 }
+
+/** Every `@GraphqlResolver` class linked to the registry, in the order they were defined. */
+export function resolverClasses(): readonly AnyClass[] {
+  return registry.classesBy(resolverDef);
+}

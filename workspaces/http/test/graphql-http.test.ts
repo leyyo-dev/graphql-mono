@@ -5,9 +5,11 @@ import {
   DeveloperError,
   Field,
   Input,
+  Lifecycle,
   Output,
   PipelineSettings,
   provider,
+  Registry,
   setFqn,
   type HandlerContext,
 } from '@leyyo/core';
@@ -18,8 +20,8 @@ import {
   GraphqlResolver,
   type GraphqlRuntime,
 } from '@leyyo/graphql';
-import { graphqlHttp } from '@leyyo/graphql-http';
-import { HTTP_REQUEST, MemoryHttpProvider, type HttpReply } from '@leyyo/server';
+import { GraphqlHttpHost, graphqlHttp } from '@leyyo/graphql-http';
+import { HTTP_REQUEST, HttpServerHost, MemoryHttpProvider, type HttpReply } from '@leyyo/server';
 
 class NoteIdDto {
   @Field('integer') id!: number;
@@ -149,6 +151,34 @@ describe('[2.2] mistakes', () => {
       error = e;
     }
     expect(error).toBeInstanceOf(DeveloperError);
+    expect((error as DeveloperError).code).toBe('leyyo.graphql.no-server');
+  });
+});
+
+describe('[2.3] lifecycle', () => {
+  it('[2.3.1] mounts every resolver at /graphql before the server starts', async () => {
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    const lifecycle = new Lifecycle({
+      container: new Container({ classes: [HttpServerHost, GraphqlHttpHost] }),
+      registry: new Registry(),
+    });
+    await lifecycle.start();
+    const reply = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello }' },
+    });
+    expect(bodyOf(reply)).toEqual({ data: { hello: 'hi' } });
+    await lifecycle.stop();
+  });
+
+  it('[2.3.2] needs an HTTP server when there are resolvers', () => {
+    let error: unknown;
+    try {
+      new GraphqlHttpHost().serve();
+    } catch (e) {
+      error = e;
+    }
     expect((error as DeveloperError).code).toBe('leyyo.graphql.no-server');
   });
 });

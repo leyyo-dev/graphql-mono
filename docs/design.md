@@ -180,11 +180,10 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   `productsFilter(where, orderBy, query, limit, offset)`, `productPairs(query, limit)`; mutations
   `createProduct`, `replaceProduct(id, revision, ...)`, `patchProduct(id, revision, ...)`,
   `removeProduct(id)`, `cloneProduct(id, ...)`. Lists answer `HttpList` of the view.
-- Relations: the stored portion stays (`customer: CustomerPortion!`), and each relation gets a
-  batch field that loads the related records with one `getMany` per operation
-  (`customerRecord: Customer`).
-- A relation field itself is `JSON` (its `@Field('object')`), not a portion type (as built in
-  leyyo/entity-mono 4.1.33).
+- Relations: the stored portion stays as the relation field, typed `JSON` (its
+  `@Field('object')`), not a portion type (as built in leyyo/entity-mono 4.1.33:
+  `customer: JSON`), and each relation gets a batch field that loads the related records with one
+  `getMany` per operation (`customerRecord: Customer`).
 
 ### Engine (2026-11-06)
 

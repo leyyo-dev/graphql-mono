@@ -1,5 +1,7 @@
 import {
   asl,
+  BaseError,
+  callRunner,
   CommonConfig,
   compileHandler,
   config,
@@ -14,7 +16,6 @@ import {
   registry,
   toErrorResult,
   type AnyClass,
-  type BaseError,
   type Container,
   type HandlerPlan,
   type HandlerResult,
@@ -248,7 +249,14 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     prepare?: (ctx: HandlerContext) => void,
     locals: readonly GraphqlLocal[] = [],
   ): Promise<ExecutionResult> {
-    return asl.run(CONTEXT, () => this._operation(request, prepare, locals));
+    // One call per operation: its resolvers share the call-scoped instances, and an operation that
+    // answers errors fails them instead of completing them.
+    return callRunner.run(CONTEXT, () => this._operation(request, prepare, locals), {
+      failureOf: (result) => {
+        const first = result.errors?.[0];
+        return first === undefined ? undefined : BaseError.cast(first.cause ?? first);
+      },
+    });
   }
 
   private async _operation(

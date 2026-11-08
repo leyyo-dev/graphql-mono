@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   asl,
   BaseError,
+  Inject,
+  Injectable,
+  type CallScoped,
   callLanguage,
   config,
   Container,
@@ -566,5 +569,82 @@ describe('[6.6] call fields', () => {
     expect(result.data).toEqual({
       projects: [1, 2, 3].map(() => ({ fieldOf: 'Project.fieldOf' })),
     });
+  });
+});
+
+const tallyEvents: string[] = [];
+let tallies = 0;
+
+@Injectable({ scope: 'call' })
+class Tally implements CallScoped {
+  readonly id = ++tallies;
+
+  complete(): void {
+    tallyEvents.push(`complete ${String(this.id)}`);
+  }
+
+  fail(error: BaseError): void {
+    tallyEvents.push(`fail ${String(this.id)} ${error.message}`);
+  }
+
+  release(): void {
+    tallyEvents.push(`release ${String(this.id)}`);
+  }
+}
+
+@GraphqlResolver()
+class TallyResolver {
+  @Inject(Tally) accessor tally!: Tally;
+
+  @GraphqlQuery()
+  @Output('integer')
+  first(): number {
+    return this.tally.id;
+  }
+
+  @GraphqlQuery()
+  @Output('integer')
+  second(): number {
+    return this.tally.id;
+  }
+
+  @GraphqlQuery()
+  @Output('integer')
+  broken(): number {
+    if (this.tally.id > 0) {
+      throw new ForbiddenError();
+    }
+    return 0;
+  }
+}
+
+describe('[6.7] the call scope of an operation', () => {
+  const tallyRuntime = (): GraphqlRuntime =>
+    graphqlEngine.create({
+      resolvers: [TallyResolver],
+      container: new Container({ classes: [TallyResolver, Tally] }),
+    });
+
+  afterEach(() => {
+    tallyEvents.length = 0;
+  });
+
+  it('[6.7.1] the resolvers of one operation share one instance, completed once', async () => {
+    const result = await tallyRuntime().execute({ query: '{ first second }' });
+    const data = result.data as { first: number; second: number };
+    expect(data.first).toBe(data.second);
+    expect(tallyEvents).toEqual([
+      `complete ${String(data.first)}`,
+      `release ${String(data.first)}`,
+    ]);
+  });
+
+  it('[6.7.2] an operation with errors fails the instances instead of completing them', async () => {
+    const result = await tallyRuntime().execute({ query: '{ first broken }' });
+    expect(result.errors).toHaveLength(1);
+    expect(tallyEvents).toEqual([
+      expect.stringMatching(/^fail \d+ /),
+      expect.stringMatching(/^release \d+$/),
+    ]);
   });
 });

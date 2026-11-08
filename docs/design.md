@@ -183,6 +183,8 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 - Relations: the stored portion stays (`customer: CustomerPortion!`), and each relation gets a
   batch field that loads the related records with one `getMany` per operation
   (`customerRecord: Customer`).
+- A relation field itself is `JSON` (its `@Field('object')`), not a portion type (as built in
+  leyyo/entity-mono 4.1.33).
 
 ### Engine (2026-11-06)
 

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   asl,
@@ -33,6 +34,10 @@ import {
   type ConfigSource,
   type DurationReport,
   type HandlerContext,
+  testResets,
+  tracing,
+  type CallTracer,
+  type TraceSpan,
 } from '@leyyo/core';
 import { HttpList, PageQuery } from '@leyyo/common-http';
 import {
@@ -646,5 +651,68 @@ describe('[6.7] the call scope of an operation', () => {
       expect.stringMatching(/^fail \d+ /),
       expect.stringMatching(/^release \d+$/),
     ]);
+  });
+});
+
+describe('[6.8] traces of an operation', () => {
+  interface Recorded {
+    readonly name: string;
+    readonly parent: string | undefined;
+    attributes?: Readonly<Record<string, unknown>>;
+    error?: string;
+  }
+  const recorded: Recorded[] = [];
+  const active = new AsyncLocalStorage<string>();
+  const tracer: CallTracer = {
+    start: (name, _kind, parent): TraceSpan => {
+      const span: Recorded = { name, parent: active.getStore() ?? (parent as string | undefined) };
+      recorded.push(span);
+      return {
+        within: (fn) => active.run(name, fn),
+        end: (attributes, error) => {
+          span.attributes = attributes;
+          if (error !== undefined) {
+            span.error = error.name;
+          }
+        },
+      };
+    },
+    inject: () => undefined,
+    extract: (headers) => headers['traceparent'],
+    activeIds: () => undefined,
+  };
+
+  afterEach(async () => {
+    recorded.length = 0;
+    await testResets.$testRun();
+    load({});
+  });
+
+  it('[6.8.1] an operation is a span named after it, the parent of its resolvers', async () => {
+    tracing.use(tracer);
+    const result = await runtime().execute({ query: 'query Board { tasks { id } health }' });
+    expect(result.errors).toBeUndefined();
+    const [operation, ...resolvers] = recorded;
+    expect(operation?.name).toBe('query Board');
+    expect(operation?.attributes).toMatchObject({
+      'graphql.operation.type': 'query',
+      'graphql.operation.name': 'Board',
+      'leyyo.call.kind': 'graphql',
+    });
+    expect(resolvers.length).toBeGreaterThan(1);
+    const roots = resolvers.filter((r) => r.parent === 'query Board');
+    expect(roots.length).toBeGreaterThan(1);
+    // A field resolver below a root field is a child of the root field's span.
+    expect(
+      resolvers.every((r) => r.parent === 'query Board' || roots.some((i) => i.name === r.parent)),
+    ).toBe(true);
+  });
+
+  it('[6.8.2] the trace context of the caller is the parent; an error ends the span with it', async () => {
+    tracing.use(tracer);
+    await runtime().execute({ query: '{ task(id: 3) { id } }' }, () => {
+      tracing.extract({ traceparent: 'caller' });
+    });
+    expect(recorded[0]).toMatchObject({ name: 'query', parent: 'caller', error: 'NotFoundError' });
   });
 });

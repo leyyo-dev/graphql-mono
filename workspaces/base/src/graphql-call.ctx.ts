@@ -15,7 +15,11 @@ export interface GraphqlCallFields {
  * operation, `field` in the fork of each resolver call. Small values only; never `propagate`.
  */
 export const graphqlCall = defineAslRules<GraphqlCallFields>('leyyo.graphql.GraphqlCall', {
-  operationType: { type: "'query' | 'mutation' | 'subscription'", kinds: ['graphql'] },
-  operationName: { type: 'text', kinds: ['graphql'] },
+  operationType: {
+    type: "'query' | 'mutation' | 'subscription'",
+    kinds: ['graphql'],
+    attribute: 'graphql.operation.type',
+  },
+  operationName: { type: 'text', kinds: ['graphql'], attribute: 'graphql.operation.name' },
   field: { type: 'text', kinds: ['graphql'] },
 });

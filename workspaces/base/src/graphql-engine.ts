@@ -15,12 +15,14 @@ import {
   PipelineSettings,
   registry,
   toErrorResult,
+  tracing,
   type AnyClass,
   type Container,
   type HandlerPlan,
   type HandlerResult,
   type PublicError,
   type Token,
+  type TraceSpan,
 } from '@leyyo/core';
 import {
   execute,
@@ -182,6 +184,8 @@ function toGraphqlError(result: HandlerResult & { readonly ok: false }): GraphQL
   const { name, message, params, items, correlationId } = result.body;
   const isHidden = result.status >= 500;
   return new GraphQLError(isHidden ? message : errorTexts.localize(result.error), {
+    // Kept for the call's ends and its span; never answered.
+    cause: result.error,
     extensions: {
       name,
       status: result.status,
@@ -252,10 +256,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     // One call per operation: its resolvers share the call-scoped instances, and an operation that
     // answers errors fails them instead of completing them.
     return callRunner.run(CONTEXT, () => this._operation(request, prepare, locals), {
-      failureOf: (result) => {
-        const first = result.errors?.[0];
-        return first === undefined ? undefined : BaseError.cast(first.cause ?? first);
-      },
+      failureOf: (result) => this._failureOf(result),
     });
   }
 
@@ -310,11 +311,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           ...(request.operationName === undefined ? {} : { operationName: request.operationName }),
         }),
       );
-    try {
-      for (const [key, value] of locals) {
-        ctx.setLocal(key, value);
-      }
-      prepare?.(ctx);
+    const withApp = async (): Promise<ExecutionResult> => {
       const app = this._appMiddleware(isPublic);
       for (const m of app.filter((i) => i.def.middlewareKind === 'enricher')) {
         await m.def.invoke(ctx, m.options);
@@ -329,11 +326,39 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           run,
         );
       return (await call()) as ExecutionResult;
+    };
+    let span: TraceSpan | undefined;
+    let failure: BaseError | undefined;
+    try {
+      for (const [key, value] of locals) {
+        ctx.setLocal(key, value);
+      }
+      prepare?.(ctx);
+      // The operation's span, after `prepare` read the caller's trace context; the spans of its
+      // resolvers are its children.
+      span = tracing.start(operation.name === undefined ? kind : `${kind} ${operation.name.value}`);
+      const result = await (span === undefined ? withApp() : span.within(withApp));
+      failure = this._failureOf(result);
+      return result;
     } catch (e) {
+      failure = BaseError.cast(e);
       return this._refused(e, ctx);
     } finally {
       this._measure(ctx);
+      tracing.end(span, failure);
     }
+  }
+
+  /**
+   * The first error of a result as the error the resolver threw: GraphQL wraps it (with the path
+   * of the field) around the error `toGraphqlError` made, which keeps it as its `cause`.
+   */
+  private _failureOf(result: ExecutionResult): BaseError | undefined {
+    let error: unknown = result.errors?.[0];
+    while (error instanceof GraphQLError && error.cause !== undefined) {
+      error = error.cause;
+    }
+    return error === undefined ? undefined : BaseError.cast(error);
   }
 
   /** The answer of an operation the app's middleware refused or that failed around `execute`. */

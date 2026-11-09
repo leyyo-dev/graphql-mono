@@ -62,7 +62,12 @@ function checkName(name: string | undefined, decorator: string): void {
     throw new DeveloperError(
       'leyyo.graphql.invalid-name',
       `@${decorator} needs a GraphQL name such as 'orders', not '${name}'`,
-      { decorator, name },
+      {
+        decorator,
+        name,
+        hint: 'A GraphQL name is letters, digits and _, not starting with a digit or __ (reserved for introspection); the name becomes a field of the schema.',
+        fix: "Give a GraphQL name, e.g. @GraphqlQuery({ name: 'orders' }), or leave name out to use the method's name.",
+      },
     );
   }
 }
@@ -77,7 +82,11 @@ const resolverDef = builtin('leyyo.graphql.GraphqlResolver', () =>
         throw new DeveloperError(
           'leyyo.graphql.invalid-resolver-type',
           '@GraphqlResolver takes the class of the type its fields belong to',
-          { type: String(type) },
+          {
+            type: String(type),
+            hint: '@GraphqlResolver(Type) names the class whose fields the resolver adds (@GraphqlField); anything else has no fields to add to.',
+            fix: '@GraphqlResolver(Order) for the fields of Order, or @GraphqlResolver() for a resolver of root queries and mutations only.',
+          },
         );
       }
     },
@@ -182,6 +191,8 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
   if (host === undefined) {
     throw new DeveloperError('leyyo.graphql.not-resolver', `${cls.name} has no @GraphqlResolver`, {
       target: cls.name,
+      hint: 'The schema and the engine take only resolver classes; their operations come from @GraphqlQuery, @GraphqlMutation and @GraphqlField of a class with @GraphqlResolver.',
+      fix: `Put @GraphqlResolver() on ${cls.name} (@GraphqlResolver(Type) for the fields of a type), or leave it out of resolvers.`,
     });
   }
   const parent = host.options as AnyClass | undefined;
@@ -205,7 +216,12 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
       throw new DeveloperError(
         'leyyo.graphql.field-without-type',
         `${cls.name}.${member} is a @GraphqlField, so ${cls.name} needs its type: @GraphqlResolver(Type)`,
-        { target: cls.name, member },
+        {
+          target: cls.name,
+          member,
+          hint: 'A @GraphqlField resolves a field of a type; the type comes from @GraphqlResolver(Type) of its class.',
+          fix: `Name the type on the class, @GraphqlResolver(Order) class ${cls.name} { ... }, or make ${member} a @GraphqlQuery for a root field.`,
+        },
       );
     }
     const key = `${kind}:${name}`;
@@ -213,7 +229,13 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
       throw new DeveloperError(
         'leyyo.graphql.name-repeated',
         `${cls.name} gives the ${kind} field '${name}' twice`,
-        { target: cls.name, kind, name },
+        {
+          target: cls.name,
+          kind,
+          name,
+          hint: 'A type has one field per name; two methods giving the same name would leave it unclear which one resolves it.',
+          fix: `Rename one of the methods, or give it another field name: @Graphql${kind === 'query' ? 'Query' : kind === 'mutation' ? 'Mutation' : 'Field'}({ name: 'otherName' }).`,
+        },
       );
     }
     seen.add(key);
@@ -223,7 +245,12 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
       throw new DeveloperError(
         'leyyo.graphql.batch-output',
         `${cls.name}.${member} is a batch field, so its @Output is the list of its results, e.g. @Output('CustomerDto[]')`,
-        { target: cls.name, member },
+        {
+          target: cls.name,
+          member,
+          hint: 'A batch field resolves the field of many parents in one call, so it returns a list with one result per parent, in their order.',
+          fix: `Declare a list output on ${member}: @GraphqlField({ isBatch: true }) @Output('CustomerDto[]'), or leave isBatch out to resolve one parent per call.`,
+        },
       );
     }
     endpoints.push({

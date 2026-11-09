@@ -145,7 +145,11 @@ class SchemaBuild {
       throw new DeveloperError(
         'leyyo.graphql.no-query',
         'A GraphQL schema needs at least one @GraphqlQuery',
-        { resolvers: this._resolvers.map((cls) => cls.name) },
+        {
+          resolvers: this._resolvers.map((cls) => cls.name),
+          hint: 'GraphQL requires a Query root type with at least one field; the root fields come from the @GraphqlQuery methods of the given resolvers.',
+          fix: "Add a query to one of the resolvers:\n@GraphqlQuery()\n@Output('OrderDto[]')\norders(): Promise<OrderDto[]> { ... }\nor pass the resolver that has it: graphqlEngine.create({ resolvers: [OrderResolver] }).",
+        },
       );
     }
     const mutation = this._root(

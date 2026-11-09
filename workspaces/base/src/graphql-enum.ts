@@ -44,7 +44,11 @@ class GraphqlEnumImpl implements GraphqlEnum {
       throw new DeveloperError(
         'leyyo.graphql.enum.invalid-value',
         `'${value}' is not kebab-case, so it has no GraphQL enum name`,
-        { value },
+        {
+          value,
+          hint: 'A GraphQL enum name is the kebab-case value in upper case with _ for -; a value of another form has no such name and would not convert back.',
+          fix: "Write the literal or enum values in kebab-case ('in-progress'), as the leyyo literal rule asks.",
+        },
       );
     }
     const name = value.toUpperCase().replaceAll('-', '_');

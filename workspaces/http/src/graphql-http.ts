@@ -58,6 +58,10 @@ class GraphqlHttpImpl implements GraphqlHttp {
       throw setupError(
         'leyyo.graphql.no-server',
         'GraphQL needs an HTTP server; attach one first, e.g. FastifyProvider.create().attach()',
+        {
+          hint: 'graphqlHttp.mount adds its routes to the HTTP server provider, which must exist when it mounts.',
+          fix: "FastifyProvider.create().http({ contextPath: 'orders-api' }).attach();\ngraphqlHttp.mount(graphqlEngine.create({ resolvers: [OrderResolver] }));",
+        },
       );
     }
     const path = joinPath(server.contextPath, options.path ?? '/graphql');

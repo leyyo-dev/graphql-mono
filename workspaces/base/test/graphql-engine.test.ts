@@ -697,7 +697,7 @@ describe('[6.8] traces of an operation', () => {
     expect(operation?.attributes).toMatchObject({
       'graphql.operation.type': 'query',
       'graphql.operation.name': 'Board',
-      'leyyo.call.kind': 'graphql',
+      'ctx.kind': 'graphql',
     });
     expect(resolvers.length).toBeGreaterThan(1);
     const roots = resolvers.filter((r) => r.parent === 'query Board');

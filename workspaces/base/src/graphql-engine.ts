@@ -213,7 +213,11 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       throw new DeveloperError(
         'leyyo.graphql.app-input-check',
         `@${inputCheck.def.fqn} checks the input, but a GraphQL operation has no single input; put it on the resolvers`,
-        { middleware: inputCheck.def.fqn },
+        {
+          middleware: inputCheck.def.fqn,
+          hint: 'The middleware of the application runs once per GraphQL operation, which has many fields with inputs of their own; an input check needs one input.',
+          fix: `Put @${inputCheck.def.fqn} on the resolver classes or methods whose input it checks, not on the application.`,
+        },
       );
     }
     // Resolvers run only their own middleware: the app's runs once per operation.
@@ -544,6 +548,8 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           target: `${plan.host.name}.${plan.member}`,
           parents: batch.parents.length,
           results: Array.isArray(items) ? items.length : -1,
+          hint: 'The results of a batch field are matched to its parents by position, so the list has one item per parent, in the order of graphqlEngine.parentsOf(ctx).',
+          fix: 'Return a list as long as the parents, with null or undefined for a parent without a result:\nconst byId = new Map(found.map((c) => [c.id, c]));\nreturn parents.map((p) => byId.get(p.customerId));',
         },
       );
       logger.named(GraphqlRuntimeImpl).error('batch field failed', mistake, { context: CONTEXT });

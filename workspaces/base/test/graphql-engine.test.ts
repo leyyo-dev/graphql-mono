@@ -26,7 +26,6 @@ import {
   Output,
   PipelineSettings,
   registry,
-  Public,
   setFqn,
   Timeout,
   token,
@@ -58,6 +57,14 @@ defineLiteral(TaskStatusItems, 'engine_test.TaskStatus');
 
 const USER = token<string>('engine_test.User');
 const calls: string[] = [];
+
+// `@Public` of a security package: the engine finds it by the tag `opens-security`.
+const publicDef = registry.define({
+  fqn: 'engine_test.Public',
+  targets: ['class', 'method'],
+  tags: ['security', 'opens-security'],
+});
+const Public = publicDef.factory(() => publicDef.decorate());
 
 const identifyDef = defineEnricher({ fqn: 'engine_test.Identify', contexts: ['graphql'] });
 const HEADER = token<string>('engine_test.Header');

@@ -225,10 +225,10 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         joinScope: true,
         ...(options.container === undefined ? {} : { container: options.container }),
       });
-    const publicDef = registry.find('leyyo.core.Public');
     const resolvers = options.resolvers ?? resolverClasses();
     for (const cls of resolvers) {
-      const marks = publicDef === undefined ? [] : registry.decoratorsOf(cls, { def: publicDef });
+      // `@Public` of a security package carries the tag `opens-security`.
+      const marks = registry.decoratorsOf(cls, { tags: ['opens-security'] });
       for (const endpoint of resolversOf(cls)) {
         if (endpoint.kind !== 'field') {
           this._public.set(

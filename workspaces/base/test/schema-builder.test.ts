@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CanView,
+  fieldGuard,
   defineLiteral,
   definePipe,
   defineValidator,
@@ -274,9 +274,14 @@ describe('[5.4] views and field access', () => {
     class NoteDto {
       @Field('string') title!: string;
       @Expose(NoteView, 'admin') @Field('string') audit!: string;
-      @CanView({ role: ['hr'] }) @Field('integer') salary!: number;
+      @Field('integer') salary!: number;
     }
     setFqn(NoteDto, 'schema_test.NoteDto');
+    // A security package would answer from its field rules; here only salary may be hidden.
+    fieldGuard.use({
+      viewerOf: () => () => true,
+      mayHide: (cls, field) => cls === NoteDto && field === 'salary',
+    });
 
     @GraphqlResolver()
     class NoteResolver {
@@ -286,6 +291,7 @@ describe('[5.4] views and field access', () => {
     }
 
     const text = printSchema(schemaBuilder.build([NoteResolver]));
+    fieldGuard.$testReset();
     expect(text).toContain(
       ['type Note {', '  title: String!', '  audit: String', '  salary: Int', '}'].join('\n'),
     );

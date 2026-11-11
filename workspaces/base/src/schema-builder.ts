@@ -1,7 +1,7 @@
 import {
   classOfNode,
   DeveloperError,
-  fieldAccess,
+  fieldGuard,
   fieldsOf,
   findByFqn,
   formatType,
@@ -594,14 +594,14 @@ class SchemaBuild {
 
   /**
    * Whether the output pipeline may leave the field out at run time, so it must be nullable: it
-   * is sent only in some views (`@Expose`), or only to some callers (`@CanView`, `@DenyView`).
+   * is sent only in some views (`@Expose`), or only to some callers (`fieldGuard.mayHide`, filled
+   * by a security package).
    */
   private _isDroppable(cls: AnyClass, spec: FieldSpec): boolean {
     if (spec.expose !== undefined) {
       return true;
     }
-    const rules = fieldAccess.rulesOf(cls).get(spec.name);
-    return rules !== undefined && (rules.allow.has('view') || rules.deny.has('view'));
+    return fieldGuard.mayHide(cls, spec.name);
   }
 
   /** The description of a DTO's type, from `@Description` on its class. */

@@ -20,7 +20,7 @@ import {
   type Container,
   type HandlerPlan,
   type HandlerResult,
-  type PublicError,
+  type ErrorItem,
   type Token,
   type TraceSpan,
 } from '@leyyo/core';
@@ -160,18 +160,12 @@ function rootFieldsOf(document: DocumentNode, operation: OperationDefinitionNode
   return names;
 }
 
-/** The items of a multiple error, their messages in the call's language. */
-function localizedItems(error: BaseError, items: readonly PublicError[]): PublicError[] {
+/** The items of a multiple error (one level), their messages in the call's language. */
+function localizedItems(error: BaseError, items: readonly ErrorItem[]): ErrorItem[] {
+  const leaves = error instanceof MultipleError ? error.leaves : [];
   return items.map((item, index) => {
-    const inner = error instanceof MultipleError ? error.items[index] : undefined;
-    if (inner === undefined) {
-      return item;
-    }
-    return {
-      ...item,
-      message: errorTexts.localize(inner),
-      ...(item.items === undefined ? {} : { items: localizedItems(inner, item.items) }),
-    };
+    const leaf = leaves[index];
+    return leaf === undefined ? item : { ...item, message: errorTexts.localize(leaf) };
   });
 }
 
@@ -181,7 +175,7 @@ function localizedItems(error: BaseError, items: readonly PublicError[]): Public
  * its hidden message. Call it in the operation's context, where the middleware set the language.
  */
 function toGraphqlError(result: HandlerResult & { readonly ok: false }): GraphQLError {
-  const { name, message, params, items, correlationId } = result.body;
+  const { name, message, params, items, correlation } = result.body;
   const isHidden = result.status >= 500;
   return new GraphQLError(isHidden ? message : errorTexts.localize(result.error), {
     // Kept for the call's ends and its span; never answered.
@@ -191,7 +185,7 @@ function toGraphqlError(result: HandlerResult & { readonly ok: false }): GraphQL
       status: result.status,
       params,
       ...(items === undefined || isHidden ? {} : { items: localizedItems(result.error, items) }),
-      ...(correlationId === undefined ? {} : { correlationId }),
+      ...(correlation === undefined ? {} : { correlation }),
     },
   });
 }

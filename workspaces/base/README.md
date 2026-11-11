@@ -83,7 +83,7 @@ const result = await runtime.execute({ query: '{ orders { id status } }' });
 
 Each operation runs in its own `graphql` context: the app's middleware once, then every resolver
 with its own middleware, in that context. A failed resolver nulls only its field; its error has
-`extensions: { name, status, params, correlationId }`. A field resolver reads its parent with
+`extensions: { name, status, params, correlation }`. A field resolver reads its parent with
 `graphqlEngine.parentOf(ctx)`.
 
 ## Batch fields

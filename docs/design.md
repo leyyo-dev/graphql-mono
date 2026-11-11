@@ -147,7 +147,7 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   resolver sent, as plain data. It is kept per call (a `WeakMap` of the handler context), never in
   the shared context, so sibling fields running at once never see each other's parent.
 - Errors: a failed call becomes a `GraphQLError` with
-  `extensions: { name, status, params, correlationId }`, never a code; 5xx with `Internal error`
+  `extensions: { name, status, params, correlation }`, never a code; 5xx with `Internal error`
   and `InternalError` only. An app middleware that refuses ends the operation without `data`.
   Syntax and validation errors come from graphql-js as they are.
 - Error texts (as in HTTP): the message of an error, and of each item of a multiple error

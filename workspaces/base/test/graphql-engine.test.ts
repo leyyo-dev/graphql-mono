@@ -315,11 +315,11 @@ describe('[6.1] operations', () => {
     const [error] = result.errors ?? [];
     expect(error?.path).toEqual(['task']);
     expect(error?.extensions).toMatchObject({
-      name: 'NotFoundError',
+      name: 'leyyo.core.NotFoundError',
       status: 404,
       params: { entity: 'task', id: 3 },
     });
-    expect(error?.extensions['correlationId']).toBeTypeOf('string');
+    expect(error?.extensions['correlation']).toBeTypeOf('string');
     expect(error?.extensions).not.toHaveProperty('code');
   });
 
@@ -346,7 +346,10 @@ describe('[6.1] operations', () => {
   it('[6.1.6] ends the operation when an app check refuses it', async () => {
     const result = await runtime('identify', 'guard').execute({ query: '{ tasks { id } }' });
     expect(result.data).toBeUndefined();
-    expect(result.errors?.[0]?.extensions).toMatchObject({ name: 'ForbiddenError', status: 403 });
+    expect(result.errors?.[0]?.extensions).toMatchObject({
+      name: 'leyyo.core.ForbiddenError',
+      status: 403,
+    });
   });
 
   it('[6.1.7] leaves out the app security middleware only when every root field is public', async () => {
@@ -446,7 +449,7 @@ describe('[6.3] limits', () => {
     const result = await runtime('identify').execute({ query: '{ tasks { id } }' });
     expect(result.data).toBeUndefined();
     expect(result.errors?.[0]?.extensions).toMatchObject({
-      name: 'QueryTooDeepError',
+      name: 'leyyo.graphql.QueryTooDeepError',
       status: 400,
       params: { depth: 2, maxDepth: 1 },
     });
@@ -459,7 +462,7 @@ describe('[6.3] limits', () => {
       query: '{ a: health b: health ...More } fragment More on Query { c: health d: health }',
     });
     expect(result.errors?.[0]?.extensions).toMatchObject({
-      name: 'QueryTooLargeError',
+      name: 'leyyo.graphql.QueryTooLargeError',
       params: { fields: 4, maxFields: 3 },
     });
     load({ GRAPHQL_MAX_FIELDS: '4' });
@@ -477,7 +480,9 @@ describe('[6.3] limits', () => {
     });
     load({ DEPLOY_ENV: 'production' });
     const refused = await runtime().execute({ query });
-    expect(refused.errors?.[0]?.extensions).toMatchObject({ name: 'IntrospectionOffError' });
+    expect(refused.errors?.[0]?.extensions).toMatchObject({
+      name: 'leyyo.graphql.IntrospectionOffError',
+    });
     expect((await runtime().execute({ query: '{ __typename }' })).data).toEqual({
       __typename: 'Query',
     });
@@ -509,8 +514,8 @@ describe('[6.4] error texts', () => {
     expect(notFound?.message).toBe('task 3 bulunamadı');
     expect(multiple?.message).toBe('Birden çok hata');
     expect(multiple?.extensions['items']).toMatchObject([
-      { name: 'NotFoundError', message: 'task 1 bulunamadı' },
-      { name: 'NotFoundError', message: 'task 2 bulunamadı' },
+      { name: 'leyyo.core.NotFoundError', message: 'task 1 bulunamadı' },
+      { name: 'leyyo.core.NotFoundError', message: 'task 2 bulunamadı' },
     ]);
   });
 

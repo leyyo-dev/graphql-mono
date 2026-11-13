@@ -26,6 +26,7 @@ import {
 } from '@leyyo/core';
 import {
   execute,
+  subscribe,
   getOperationAST,
   GraphQLError,
   parse,
@@ -83,6 +84,17 @@ export interface GraphqlRuntime {
     prepare?: (ctx: HandlerContext) => void,
     locals?: readonly GraphqlLocal[],
   ): Promise<ExecutionResult>;
+  /**
+   * Starts a subscription the way `execute` runs an operation (the app's middleware once, when it
+   * starts): its events as they come, one `ExecutionResult` each, until the resolver's iterable
+   * ends or the loop is broken off; a subscription that cannot start answers its errors. Another
+   * operation runs like `execute`. A WebSocket transport (`@leyyo/graphql-ws`) calls it.
+   */
+  subscribe(
+    request: GraphqlRequest,
+    prepare?: (ctx: HandlerContext) => void,
+    locals?: readonly GraphqlLocal[],
+  ): Promise<AsyncIterable<ExecutionResult> | ExecutionResult>;
 }
 
 /** Makes the GraphQL runtime of a service from its resolvers. */
@@ -134,6 +146,11 @@ interface Parents {
 const CONTEXT = 'graphql';
 
 /** The fields at the root of an operation, fragments included. */
+/** Whether the result of an operation is the events of a subscription. */
+function isAsyncIterable(value: unknown): value is AsyncIterable<ExecutionResult> {
+  return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+}
+
 function rootFieldsOf(document: DocumentNode, operation: OperationDefinitionNode): string[] {
   const fragments = new Map(
     document.definitions.flatMap((d) =>
@@ -240,9 +257,11 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     }
     this.schema = schemaBuilder.build(resolvers, {
       resolve: (endpoint) =>
-        endpoint.isBatch
-          ? this._batchResolver(compile(endpoint))
-          : this._resolver(compile(endpoint)),
+        endpoint.kind === 'subscription'
+          ? this._subscriber(compile(endpoint))
+          : endpoint.isBatch
+            ? this._batchResolver(compile(endpoint))
+            : this._resolver(compile(endpoint)),
     });
   }
 
@@ -253,8 +272,20 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   ): Promise<ExecutionResult> {
     // One call per operation: its resolvers share the call-scoped instances, and an operation that
     // answers errors fails them instead of completing them.
-    return callRunner.run(CONTEXT, () => this._operation(request, prepare, locals), {
-      failureOf: (result) => this._failureOf(result),
+    return callRunner.run(
+      CONTEXT,
+      async () => (await this._operation(request, prepare, locals, false)) as ExecutionResult,
+      { failureOf: (result) => this._failureOf(result) },
+    );
+  }
+
+  subscribe(
+    request: GraphqlRequest,
+    prepare?: (ctx: HandlerContext) => void,
+    locals: readonly GraphqlLocal[] = [],
+  ): Promise<AsyncIterable<ExecutionResult> | ExecutionResult> {
+    return callRunner.run(CONTEXT, () => this._operation(request, prepare, locals, true), {
+      failureOf: (result) => (isAsyncIterable(result) ? undefined : this._failureOf(result)),
     });
   }
 
@@ -262,7 +293,8 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     request: GraphqlRequest,
     prepare: ((ctx: HandlerContext) => void) | undefined,
     locals: readonly GraphqlLocal[],
-  ): Promise<ExecutionResult> {
+    isSubscribing: boolean,
+  ): Promise<ExecutionResult | AsyncIterable<ExecutionResult>> {
     let document: DocumentNode;
     try {
       document = parse(request.query);
@@ -286,6 +318,15 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       };
     }
     const kind = operation.operation;
+    if (kind === 'subscription' && !isSubscribing) {
+      return {
+        errors: [
+          new GraphQLError(
+            'A subscription runs over WebSocket (graphql-transport-ws), not over HTTP',
+          ),
+        ],
+      };
+    }
     graphqlCall.setAll({
       operationType: kind,
       ...(operation.name === undefined ? {} : { operationName: operation.name.value }),
@@ -299,17 +340,18 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       member: operation.name?.value ?? kind,
       raw: request,
     });
-    const run = (): Promise<ExecutionResult> =>
-      Promise.resolve(
-        execute({
-          schema: this.schema,
-          document,
-          contextValue: { batches: new Map(), locals } satisfies OperationState,
-          ...(request.variables === undefined ? {} : { variableValues: request.variables }),
-          ...(request.operationName === undefined ? {} : { operationName: request.operationName }),
-        }),
-      );
-    const withApp = async (): Promise<ExecutionResult> => {
+    const args = {
+      schema: this.schema,
+      document,
+      contextValue: { batches: new Map(), locals } satisfies OperationState,
+      ...(request.variables === undefined ? {} : { variableValues: request.variables }),
+      ...(request.operationName === undefined ? {} : { operationName: request.operationName }),
+    };
+    const run = (): Promise<ExecutionResult | AsyncIterable<ExecutionResult>> =>
+      kind === 'subscription'
+        ? Promise.resolve(subscribe(args))
+        : Promise.resolve(execute(args) as ExecutionResult | Promise<ExecutionResult>);
+    const withApp = async (): Promise<ExecutionResult | AsyncIterable<ExecutionResult>> => {
       const app = this._appMiddleware(isPublic);
       for (const m of app.filter((i) => i.def.middlewareKind === 'enricher')) {
         await m.def.invoke(ctx, m.options);
@@ -323,7 +365,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           (next, m) => () => m.def.invoke(ctx, m.options, next),
           run,
         );
-      return (await call()) as ExecutionResult;
+      return (await call()) as ExecutionResult | AsyncIterable<ExecutionResult>;
     };
     let span: TraceSpan | undefined;
     let failure: BaseError | undefined;
@@ -336,7 +378,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       // resolvers are its children.
       span = tracing.start(operation.name === undefined ? kind : `${kind} ${operation.name.value}`);
       const result = await (span === undefined ? withApp() : span.within(withApp));
-      failure = this._failureOf(result);
+      failure = isAsyncIterable(result) ? undefined : this._failureOf(result);
       return result;
     } catch (e) {
       failure = BaseError.cast(e);
@@ -449,6 +491,34 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       (m) =>
         (m.def.contexts ?? []).includes(CONTEXT) && !(isPublic && m.def.tags.includes('security')),
     );
+  }
+
+  /**
+   * The subscribe function of a subscription method: its plan, in a fork of the operation's
+   * context, gives the iterable of its events, each through `@Output`.
+   */
+  private _subscriber(plan: HandlerPlan): GraphQLFieldResolver<unknown, unknown> {
+    return (source, args, context, info) =>
+      asl.fork(CONTEXT, async () => {
+        graphqlCall.set('field', this._fieldOf(info));
+        const result = await plan.invoke(args, (ctx) => {
+          for (const [key, value] of (context as OperationState).locals) {
+            ctx.setLocal(key, value);
+          }
+          this._parents.one.set(ctx, source);
+        });
+        if (!result.ok) {
+          throw toGraphqlError(result);
+        }
+        if (result.stream === undefined) {
+          throw new DeveloperError('leyyo.graphql.subscription-not-iterable', {
+            field: this._fieldOf(info),
+            hint: 'A @GraphqlSubscription method gives the events of the subscription, one per item of an async iterable.',
+            fix: 'Return an async iterable (an async * method), or make it a @GraphqlQuery to answer once.',
+          });
+        }
+        return result.stream;
+      });
   }
 
   /**

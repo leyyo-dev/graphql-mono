@@ -48,6 +48,11 @@ export class OrderResolver {
   @Output(OrderDto)
   cancelOrder(input: CancelOrderDto): Promise<OrderDto> { ... }
 
+  @GraphqlSubscription()
+  @Input(OrderIdDto)
+  @Output(OrderDto)
+  async *orderChanged(input: OrderIdDto): AsyncIterable<OrderDto> { ... }
+
   @GraphqlField()
   @Output('number')
   total(): number { ... }
@@ -56,7 +61,10 @@ export class OrderResolver {
 
 The field name is the method name unless given (`@GraphqlQuery('order')`). `@GraphqlField`
 resolves a field of the resolver's type. Arguments and results go through the same input
-pipeline, middleware and output cast as an HTTP route.
+pipeline, middleware and output cast as an HTTP route. A `@GraphqlSubscription` returns an async
+iterable: each item, through `@Output` (the type of one item), is an event, until the iterable
+ends or the client stops (`return()`); one that answers once is a developer error
+(`leyyo.graphql.subscription-not-iterable`).
 
 ## Schema
 
@@ -85,6 +93,11 @@ Each operation runs in its own `graphql` context: the app's middleware once, the
 with its own middleware, in that context. A failed resolver nulls only its field; its error has
 `extensions: { name, status, params, correlation }`. A field resolver reads its parent with
 `graphqlEngine.parentOf(ctx)`.
+
+`runtime.subscribe(request)` starts a subscription the same way (the app's middleware once, when
+it starts) and gives its events, one `ExecutionResult` each; it runs any other operation like
+`execute`. `execute` refuses a subscription: subscriptions run over WebSocket
+(`@leyyo/graphql-ws`), never over HTTP.
 
 ## Batch fields
 

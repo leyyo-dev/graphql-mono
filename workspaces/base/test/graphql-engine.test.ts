@@ -46,6 +46,7 @@ import {
   GraphqlMutation,
   GraphqlQuery,
   GraphqlResolver,
+  GraphqlSubscription,
   type GraphqlRuntime,
 } from '@leyyo/graphql';
 
@@ -726,5 +727,75 @@ describe('[6.8] traces of an operation', () => {
       tracing.extract({ traceparent: 'caller' });
     });
     expect(recorded[0]).toMatchObject({ name: 'query', parent: 'caller', error: 'NotFoundError' });
+  });
+});
+
+class TickDto {
+  @Field('integer') n!: number;
+  @Field('text') label!: string;
+}
+setFqn(TickDto, 'engine_test.TickDto');
+
+class TickInput {
+  @Field('integer') count!: number;
+}
+setFqn(TickInput, 'engine_test.TickInput');
+
+@GraphqlResolver()
+class TickResolver {
+  @GraphqlQuery()
+  @Output('text')
+  ping(): string {
+    return 'pong';
+  }
+
+  @GraphqlSubscription()
+  @Input(TickInput)
+  @Output(TickDto)
+  async *ticks(input: TickInput): AsyncIterable<TickDto> {
+    for (let n = 1; n <= input.count; n++) {
+      await Promise.resolve();
+      yield Object.assign(new TickDto(), { n, label: `tick ${String(n)}`, hidden: 'x' });
+    }
+  }
+
+  @GraphqlSubscription()
+  @Output(TickDto)
+  once(): TickDto {
+    return Object.assign(new TickDto(), { n: 1, label: 'once' });
+  }
+}
+
+describe('[6.9] subscriptions', () => {
+  const tickRuntime = (): GraphqlRuntime =>
+    graphqlEngine.create({
+      resolvers: [TickResolver],
+      container: new Container({ classes: [TickResolver] }),
+    });
+
+  it('[6.9.1] a subscription gives one result per item, each through @Output', async () => {
+    const events = await tickRuntime().subscribe({
+      query: 'subscription { ticks(count: 2) { n label } }',
+    });
+    expect(Symbol.asyncIterator in events).toBe(true);
+    const got: unknown[] = [];
+    for await (const event of events as AsyncIterable<{ data?: unknown }>) {
+      got.push(event.data);
+    }
+    expect(got).toEqual([
+      { ticks: { n: 1, label: 'tick 1' } },
+      { ticks: { n: 2, label: 'tick 2' } },
+    ]);
+    expect(tickRuntime().schema.getSubscriptionType()?.name).toBe('Subscription');
+  });
+
+  it('[6.9.2] over execute a subscription is refused; a method that answers once is a developer error', async () => {
+    const runtime = tickRuntime();
+    const refused = await runtime.execute({ query: 'subscription { ticks(count: 1) { n } }' });
+    expect(refused.errors?.[0]?.message).toContain('WebSocket');
+    const query = await runtime.subscribe({ query: '{ ping }' });
+    expect((query as { data?: unknown }).data).toEqual({ ping: 'pong' });
+    const once = await runtime.subscribe({ query: 'subscription { once { n } }' });
+    expect((once as { errors?: unknown[] }).errors).toHaveLength(1);
   });
 });

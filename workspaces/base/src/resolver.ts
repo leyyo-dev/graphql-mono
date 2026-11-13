@@ -13,8 +13,11 @@ import {
   type TypeNode,
 } from '@leyyo/core';
 
-/** Where a resolver method sits in the schema: a root field of `Query` or `Mutation`, or a field of its type. */
-export type GraphqlOperationKind = 'query' | 'mutation' | 'field';
+/**
+ * Where a resolver method sits in the schema: a root field of `Query`, `Mutation` or
+ * `Subscription`, or a field of its type.
+ */
+export type GraphqlOperationKind = 'query' | 'mutation' | 'subscription' | 'field';
 
 /** Options of `@GraphqlQuery`, `@GraphqlMutation` and `@GraphqlField` as stored. */
 export interface GraphqlOperationOptions {
@@ -116,6 +119,12 @@ const queryDef = builtin('leyyo.graphql.GraphqlQuery', () =>
 const mutationDef = builtin('leyyo.graphql.GraphqlMutation', () =>
   operationDef.alias({ fqn: 'leyyo.graphql.GraphqlMutation', defaults: { kind: 'mutation' } }),
 );
+const subscriptionDef = builtin('leyyo.graphql.GraphqlSubscription', () =>
+  operationDef.alias({
+    fqn: 'leyyo.graphql.GraphqlSubscription',
+    defaults: { kind: 'subscription' },
+  }),
+);
 const fieldDef = builtin('leyyo.graphql.GraphqlField', () =>
   operationDef.alias({ fqn: 'leyyo.graphql.GraphqlField', defaults: { kind: 'field' } }),
 );
@@ -128,6 +137,15 @@ function optionsOf(kind: GraphqlOperationKind, name: string | undefined): Graphq
 /** A root field of `Query`: reads, never changes anything. Its name is the method name by default. */
 export const GraphqlQuery = queryDef.factory((name?: string) =>
   queryDef.decorate(optionsOf('query', name)),
+);
+/**
+ * A root field of `Subscription`: the method returns an async iterable (an `async *` method), each
+ * item, through its `@Output` (the type of one item), an event of the subscription, sent until the
+ * iterable ends or the client stops. It runs over WebSocket (`@leyyo/graphql-ws`), never over
+ * HTTP. Its name is the method name by default.
+ */
+export const GraphqlSubscription = subscriptionDef.factory((name?: string) =>
+  subscriptionDef.decorate(optionsOf('subscription', name)),
 );
 /** A root field of `Mutation`: changes something. Its name is the method name by default. */
 export const GraphqlMutation = mutationDef.factory((name?: string) =>
@@ -234,7 +252,7 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
           kind,
           name,
           hint: 'A type has one field per name; two methods giving the same name would leave it unclear which one resolves it.',
-          fix: `Rename one of the methods, or give it another field name: @Graphql${kind === 'query' ? 'Query' : kind === 'mutation' ? 'Mutation' : 'Field'}({ name: 'otherName' }).`,
+          fix: `Rename one of the methods, or give it another field name: @Graphql${{ query: 'Query', mutation: 'Mutation', subscription: 'Subscription', field: 'Field' }[kind]}({ name: 'otherName' }).`,
         },
       );
     }

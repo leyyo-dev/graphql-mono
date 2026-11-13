@@ -15,6 +15,7 @@ export {
   GraphqlField,
   GraphqlMutation,
   GraphqlQuery,
+  GraphqlSubscription,
   GraphqlResolver,
   resolverClasses,
   resolversOf,

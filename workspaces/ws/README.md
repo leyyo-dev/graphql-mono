@@ -1,0 +1,68 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+                                     ░██                 ░██
+                                     ░██                 ░██
+ ░████████░██░████░██████  ░████████ ░████████  ░████████░██
+░██    ░██░███         ░██ ░██    ░██░██    ░██░██    ░██░██
+░██    ░██░██     ░███████ ░██    ░██░██    ░██░██    ░██░██
+░██   ░███░██    ░██   ░██ ░███   ░██░██    ░██░██   ░███░██
+ ░█████░██░██     ░█████░██░██░█████ ░██    ░██ ░█████░██░██
+       ░██                 ░██                        ░██
+ ░███████                  ░██                        ░██
+
+░██    ░██    ░██ ░███████
+░██    ░██    ░██░██
+ ░██  ░████  ░██  ░███████
+  ░██░██ ░██░██         ░██
+   ░███   ░███    ░███████
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 graphql
+🟩 websocket
+🟩 subscriptions
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/graphql-ws
+
+GraphQL subscriptions of a Leyyo service over WebSocket, with the graphql-transport-ws protocol
+(npm `graphql-ws`, which Apollo, urql and Relay speak), on the port of the `http-server` of
+`@leyyo/server`.
+
+```bash
+npm install @leyyo/core @leyyo/graphql @leyyo/graphql-ws
+```
+
+```ts
+import { graphqlEngine } from '@leyyo/graphql';
+import { graphqlHttp } from '@leyyo/graphql-http';
+import { graphqlWs } from '@leyyo/graphql-ws';
+
+NodeHttpProvider.create().http({ contextPath: 'orders-api' }).attach();
+const runtime = graphqlEngine.create({ resolvers: [OrderResolver] });
+graphqlHttp.mount(runtime); // POST /orders-api/graphql
+graphqlWs.mount(runtime); // ws://.../orders-api/graphql
+```
+
+Or let the lifecycle do it: add `GraphqlWsHost` next to `GraphqlHttpHost`; it takes the upgrades
+of `/graphql` when the schema has a subscription and closes the connections when the application
+drains.
+
+- Every operation runs through `runtime.subscribe`: the app's middleware once when it starts, then
+  the events of a `@GraphqlSubscription` until its iterable ends or the client completes it
+  (`return()` of the iterable). Queries and mutations run over it too.
+- The caller's request of every operation (`CALL_REQUEST` of `@leyyo/core`) is the upgrade
+  request, with the text values of the client's `connection_init` payload over its headers, names
+  in lower case: a client sends its token there (`connectionParams: { authorization: 'Bearer ...'
+}`, since a browser cannot set headers on a WebSocket), and `@Authenticate` of `@leyyo/security`
+  and the caller middleware read it. The correlation id and the baggage come from the same
+  headers.
+- Options of `mount`: `path` (`/graphql`), `allowedOrigins` (a browser of another origin gets 403),
+  `connectionInitWaitTimeoutMs` (3 000) and `maxPayloadBytes` (1 MB).

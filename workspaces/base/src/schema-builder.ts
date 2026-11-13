@@ -53,8 +53,8 @@ export interface SchemaBuildOptions {
 /** Builds the GraphQL schema of a service from its resolver classes. */
 export interface SchemaBuilder {
   /**
-   * The schema of the resolvers: `Query` and `Mutation` from their `@GraphqlQuery` and
-   * `@GraphqlMutation` methods, the types of their `@Input` and `@Output` DTOs, and the fields of
+   * The schema of the resolvers: `Query`, `Mutation` and `Subscription` from their
+   * `@GraphqlQuery`, `@GraphqlMutation` and `@GraphqlSubscription` methods, the types of their `@Input` and `@Output` DTOs, and the fields of
    * `@GraphqlField` on the types of their resolvers. Names follow `docs/design.md` ("Schema
    * names"): a clash never fails, it gets a numbered name (`Order001`).
    * @throws {DeveloperError} `leyyo.graphql.no-query` when no resolver has a `@GraphqlQuery`
@@ -156,11 +156,20 @@ class SchemaBuild {
       'Mutation',
       endpoints.filter((e) => e.kind === 'mutation'),
     );
+    const subscription = this._root(
+      'Subscription',
+      endpoints.filter((e) => e.kind === 'subscription'),
+    );
     // The types of field resolvers are in the schema also when no result refers to them.
     const types = [...this._fields.keys()].map((cls) =>
       this._class(cls, toNode(cls) as TypeNode & { readonly kind: 'ref' }, 'output'),
     );
-    return new GraphQLSchema({ query, ...(mutation === undefined ? {} : { mutation }), types });
+    return new GraphQLSchema({
+      query,
+      ...(mutation === undefined ? {} : { mutation }),
+      ...(subscription === undefined ? {} : { subscription }),
+      types,
+    });
   }
 
   private _root(
@@ -188,7 +197,12 @@ class SchemaBuild {
       ...this._docs(undefined, docOf(endpoint.host, endpoint.member).deprecated, {
         description: docOf(endpoint.host, endpoint.member).description,
       }),
-      ...(this._options.resolve === undefined ? {} : { resolve: this._options.resolve(endpoint) }),
+      ...(this._options.resolve === undefined
+        ? {}
+        : endpoint.kind === 'subscription'
+          ? // The resolver gives the events; each one is already the answer of its field.
+            { subscribe: this._options.resolve(endpoint), resolve: (payload: unknown) => payload }
+          : { resolve: this._options.resolve(endpoint) }),
     };
   }
 

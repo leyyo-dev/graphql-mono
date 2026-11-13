@@ -31,7 +31,7 @@
 
 GraphQL for the Leyyo platform: resolvers on the DI of `@leyyo/core`, with its validators, pipes
 and middleware (enrichers, checks, interceptors, security) in the `graphql` context, served over
-HTTP behind the gateway. All workspaces share one version.
+HTTP behind the gateway, subscriptions over WebSocket. All workspaces share one version.
 
 The design is in [`docs/design.md`](docs/design.md), what is still to build in
 [`docs/todo.md`](docs/todo.md).
@@ -40,6 +40,7 @@ The design is in [`docs/design.md`](docs/design.md), what is still to build in
 | --------- | ----------------- | --------------------- | -------------------------------------------------------------------- |
 | base      | `workspaces/base` | `@leyyo/graphql`      | resolvers, the schema builder, running them in the `graphql` context |
 | http      | `workspaces/http` | `@leyyo/graphql-http` | the `/graphql` endpoint on the `http-server` of `@leyyo/server`      |
+| ws        | `workspaces/ws`   | `@leyyo/graphql-ws`   | subscriptions over WebSocket (graphql-transport-ws) on the same port |
 
 ## Commands
 

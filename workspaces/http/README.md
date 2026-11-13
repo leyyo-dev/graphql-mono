@@ -56,5 +56,8 @@ every `@GraphqlResolver` is served at `/graphql`.
 - `POST` for every operation, `GET` for queries only (a mutation is 405).
 - `application/graphql-response+json`: 200 with `data`, else the status of the first error; a
   client that asks only for `application/json` gets 200.
+- A client that accepts `multipart/mixed` gets an answer with `@defer` or `@stream` in parts
+  (`multipart/mixed; boundary="-"; deferSpec=20220824`, as Apollo and urql read it); another gets
+  an error for such an operation.
 - The correlation id of the request comes back in the answer; middleware reads the request
   through `HTTP_REQUEST`.

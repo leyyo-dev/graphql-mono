@@ -40,6 +40,13 @@ class TickResolver {
     return ctx.get(CALL_REQUEST).headers['authorization'] ?? 'nobody';
   }
 
+  @GraphqlQuery()
+  @Output('text')
+  async later(): Promise<string> {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return 'late';
+  }
+
   @GraphqlSubscription()
   @Input(TickInput)
   @Output(TickDto)
@@ -163,5 +170,16 @@ describe('[2.1] subscriptions over WebSocket', () => {
       error = e;
     }
     expect((error as DeveloperError).code).toBe('leyyo.graphql.no-server');
+  });
+});
+
+describe('[2.2] answers in parts', () => {
+  it('[2.2.1] a query with @defer sends its first result, then each later part', async () => {
+    const client = clientOf();
+    const payloads = await all(client.iterate({ query: '{ whoami ... @defer { later } }' }));
+    expect(payloads.length).toBeGreaterThan(1);
+    expect(payloads[0]).toMatchObject({ data: { whoami: 'nobody' } });
+    expect(JSON.stringify(payloads.slice(1))).toContain('"later":"late"');
+    await client.dispose();
   });
 });

@@ -25,7 +25,7 @@ import {
   type TraceSpan,
 } from '@leyyo/core';
 import {
-  execute,
+  experimentalExecuteIncrementally,
   subscribe,
   getOperationAST,
   GraphQLError,
@@ -33,6 +33,7 @@ import {
   validate,
   type DocumentNode,
   type ExecutionResult,
+  type SubsequentIncrementalExecutionResult,
   type GraphQLFieldResolver,
   type GraphQLResolveInfo,
   type GraphQLSchema,
@@ -64,6 +65,13 @@ export interface GraphqlRequest {
   readonly operationName?: string;
 }
 
+/**
+ * One payload of `subscribe`: the result of an event of a subscription, or of an operation with
+ * `@defer` / `@stream` its first result, then each later part (`{ incremental, completed,
+ * hasNext }`).
+ */
+export type GraphqlPayload = ExecutionResult | SubsequentIncrementalExecutionResult;
+
 /** A value of the transport for the handler contexts of an operation: a token and its value. */
 export type GraphqlLocal = readonly [Token<unknown>, unknown];
 
@@ -85,16 +93,19 @@ export interface GraphqlRuntime {
     locals?: readonly GraphqlLocal[],
   ): Promise<ExecutionResult>;
   /**
-   * Starts a subscription the way `execute` runs an operation (the app's middleware once, when it
-   * starts): its events as they come, one `ExecutionResult` each, until the resolver's iterable
-   * ends or the loop is broken off; a subscription that cannot start answers its errors. Another
-   * operation runs like `execute`. A WebSocket transport (`@leyyo/graphql-ws`) calls it.
+   * Runs an operation whose answer may come in parts, the way `execute` runs one (the app's
+   * middleware once, when it starts): a subscription gives its events as they come, one
+   * `ExecutionResult` each, until the resolver's iterable ends or the loop is broken off; a query
+   * or a mutation with `@defer` or `@stream` gives its first result, then each later part. One
+   * that cannot start, or answers at once, gives its single result. The transports that send
+   * parts call it: WebSocket (`@leyyo/graphql-ws`), HTTP for a client that accepts
+   * `multipart/mixed`.
    */
   subscribe(
     request: GraphqlRequest,
     prepare?: (ctx: HandlerContext) => void,
     locals?: readonly GraphqlLocal[],
-  ): Promise<AsyncIterable<ExecutionResult> | ExecutionResult>;
+  ): Promise<AsyncIterable<GraphqlPayload> | ExecutionResult>;
 }
 
 /** Makes the GraphQL runtime of a service from its resolvers. */
@@ -146,9 +157,21 @@ interface Parents {
 const CONTEXT = 'graphql';
 
 /** The fields at the root of an operation, fragments included. */
-/** Whether the result of an operation is the events of a subscription. */
-function isAsyncIterable(value: unknown): value is AsyncIterable<ExecutionResult> {
+/** Whether the result of an operation comes in parts (a subscription, `@defer`, `@stream`). */
+function isAsyncIterable(value: unknown): value is AsyncIterable<GraphqlPayload> {
   return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+}
+
+/**
+ * The first result of an operation with `@defer` or `@stream`, then its later parts.
+ * @yields {GraphqlPayload} Each payload.
+ */
+async function* payloadsOf(
+  first: ExecutionResult,
+  later: AsyncGenerator<SubsequentIncrementalExecutionResult, void, void>,
+): AsyncGenerator<GraphqlPayload> {
+  yield first;
+  yield* later;
 }
 
 function rootFieldsOf(document: DocumentNode, operation: OperationDefinitionNode): string[] {
@@ -283,7 +306,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     request: GraphqlRequest,
     prepare?: (ctx: HandlerContext) => void,
     locals: readonly GraphqlLocal[] = [],
-  ): Promise<AsyncIterable<ExecutionResult> | ExecutionResult> {
+  ): Promise<AsyncIterable<GraphqlPayload> | ExecutionResult> {
     return callRunner.run(CONTEXT, () => this._operation(request, prepare, locals, true), {
       failureOf: (result) => (isAsyncIterable(result) ? undefined : this._failureOf(result)),
     });
@@ -294,7 +317,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     prepare: ((ctx: HandlerContext) => void) | undefined,
     locals: readonly GraphqlLocal[],
     isSubscribing: boolean,
-  ): Promise<ExecutionResult | AsyncIterable<ExecutionResult>> {
+  ): Promise<ExecutionResult | AsyncIterable<GraphqlPayload>> {
     let document: DocumentNode;
     try {
       document = parse(request.query);
@@ -347,11 +370,29 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       ...(request.variables === undefined ? {} : { variableValues: request.variables }),
       ...(request.operationName === undefined ? {} : { operationName: request.operationName }),
     };
-    const run = (): Promise<ExecutionResult | AsyncIterable<ExecutionResult>> =>
-      kind === 'subscription'
-        ? Promise.resolve(subscribe(args))
-        : Promise.resolve(execute(args) as ExecutionResult | Promise<ExecutionResult>);
-    const withApp = async (): Promise<ExecutionResult | AsyncIterable<ExecutionResult>> => {
+    const run = async (): Promise<ExecutionResult | AsyncIterable<GraphqlPayload>> => {
+      if (kind === 'subscription') {
+        return subscribe(args);
+      }
+      // The schema has @defer and @stream, which the plain `execute` of graphql refuses.
+      const result = await experimentalExecuteIncrementally(args);
+      if (!('initialResult' in result)) {
+        return result;
+      }
+      if (isSubscribing) {
+        return payloadsOf(result.initialResult, result.subsequentResults);
+      }
+      // A transport that answers once cannot send the later parts: they are stopped.
+      await result.subsequentResults.return();
+      return {
+        errors: [
+          new GraphQLError(
+            'The operation answers in parts (@defer, @stream); ask for multipart/mixed or use WebSocket',
+          ),
+        ],
+      };
+    };
+    const withApp = async (): Promise<ExecutionResult | AsyncIterable<GraphqlPayload>> => {
       const app = this._appMiddleware(isPublic);
       for (const m of app.filter((i) => i.def.middlewareKind === 'enricher')) {
         await m.def.invoke(ctx, m.options);
@@ -365,7 +406,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           (next, m) => () => m.def.invoke(ctx, m.options, next),
           run,
         );
-      return (await call()) as ExecutionResult | AsyncIterable<ExecutionResult>;
+      return (await call()) as ExecutionResult | AsyncIterable<GraphqlPayload>;
     };
     let span: TraceSpan | undefined;
     let failure: BaseError | undefined;

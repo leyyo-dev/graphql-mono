@@ -7,6 +7,7 @@ export {
   type GraphqlEngine,
   type GraphqlEngineOptions,
   type GraphqlLocal,
+  type GraphqlPayload,
   type GraphqlRequest,
   type GraphqlRuntime,
 } from './graphql-engine.ts';

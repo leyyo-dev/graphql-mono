@@ -18,6 +18,7 @@ import {
 import {
   GraphQLBoolean,
   GraphQLEnumType,
+  GraphQLDeferDirective,
   GraphQLFloat,
   GraphQLID,
   GraphQLInputObjectType,
@@ -27,7 +28,9 @@ import {
   GraphQLObjectType,
   GraphQLScalarType,
   GraphQLSchema,
+  GraphQLStreamDirective,
   GraphQLString,
+  specifiedDirectives,
   type GraphQLFieldConfig,
   type GraphQLFieldConfigArgumentMap,
   type GraphQLFieldResolver,
@@ -169,6 +172,8 @@ class SchemaBuild {
       ...(mutation === undefined ? {} : { mutation }),
       ...(subscription === undefined ? {} : { subscription }),
       types,
+      // `@defer` and `@stream`: a client asks for parts of the answer to come later.
+      directives: [...specifiedDirectives, GraphQLDeferDirective, GraphQLStreamDirective],
     });
   }
 

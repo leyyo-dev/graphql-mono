@@ -114,9 +114,10 @@ class GraphqlWsImpl implements GraphqlWs {
               : { operationName: request.operationName }),
           } satisfies ExecutionArgs;
         },
+        // WebSocket sends parts: a query with @defer or @stream gives each as a `next`.
         execute: (args) => {
           const values = args.contextValue as OperationValues;
-          return runtime.execute(values.request, this._prepare(values), this._locals(values));
+          return runtime.subscribe(values.request, this._prepare(values), this._locals(values));
         },
         subscribe: (args) => {
           const values = args.contextValue as OperationValues;

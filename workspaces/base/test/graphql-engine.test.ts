@@ -749,6 +749,13 @@ class TickResolver {
     return 'pong';
   }
 
+  @GraphqlQuery()
+  @Output('text')
+  async slow(): Promise<string> {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return 'late';
+  }
+
   @GraphqlSubscription()
   @Input(TickInput)
   @Output(TickDto)
@@ -797,5 +804,31 @@ describe('[6.9] subscriptions', () => {
     expect((query as { data?: unknown }).data).toEqual({ ping: 'pong' });
     const once = await runtime.subscribe({ query: 'subscription { once { n } }' });
     expect((once as { errors?: unknown[] }).errors).toHaveLength(1);
+  });
+});
+
+describe('[6.10] @defer and @stream', () => {
+  const tickRuntime = (): GraphqlRuntime =>
+    graphqlEngine.create({
+      resolvers: [TickResolver],
+      container: new Container({ classes: [TickResolver] }),
+    });
+
+  it('[6.10.1] a deferred field comes in a later payload; execute refuses parts', async () => {
+    const runtime = tickRuntime();
+    const query = '{ ping ... @defer { slow } }';
+    const payloads = await runtime.subscribe({ query });
+    expect(Symbol.asyncIterator in payloads).toBe(true);
+    const got: Record<string, unknown>[] = [];
+    for await (const payload of payloads as AsyncIterable<Record<string, unknown>>) {
+      got.push(payload);
+    }
+    expect(got[0]).toMatchObject({ data: { ping: 'pong' }, hasNext: true });
+    expect(got.at(-1)).toMatchObject({ hasNext: false });
+    expect(JSON.stringify(got.slice(1))).toContain('"slow":"late"');
+    const once = await runtime.execute({ query });
+    expect(once.errors?.length).toBeGreaterThan(0);
+    expect(runtime.schema.getDirective('defer')).toBeDefined();
+    expect(runtime.schema.getDirective('stream')).toBeDefined();
   });
 });

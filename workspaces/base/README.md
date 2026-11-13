@@ -99,6 +99,11 @@ it starts) and gives its events, one `ExecutionResult` each; it runs any other o
 `execute`. `execute` refuses a subscription: subscriptions run over WebSocket
 (`@leyyo/graphql-ws`), never over HTTP.
 
+The schema has `@defer` and `@stream`: a client asks for a part of the answer to come later
+(`{ order(id: 7) { id ... @defer { invoices { total } } } }`). `subscribe` gives the first result,
+then each later part (`{ incremental, completed, hasNext }`, `GraphqlPayload`); `execute`, for a
+transport that answers once, stops the later parts and answers an error.
+
 ## Batch fields
 
 ```ts

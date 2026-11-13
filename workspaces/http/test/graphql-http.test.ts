@@ -67,6 +67,13 @@ class NoteResolver {
 
   @GraphqlQuery()
   @Output('string')
+  async later(): Promise<string> {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return 'late';
+  }
+
+  @GraphqlQuery()
+  @Output('string')
   tenant(): string {
     return noteTenant.tenantId ?? '';
   }
@@ -275,5 +282,31 @@ describe('[2.4] propagation', () => {
       body: { query: '{ tenant }' },
     });
     expect(bodyOf(reply)).toEqual({ data: { tenant: 't-4' } });
+  });
+});
+
+describe('[2.5] answers in parts', () => {
+  it('[2.5.1] a client that accepts multipart/mixed gets @defer in parts; another gets an error', async () => {
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    graphqlHttp.mount(runtime());
+    const query = '{ hello ... @defer { later } }';
+    const parts = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      headers: { accept: 'multipart/mixed; deferSpec=20220824, application/json' },
+      body: { query },
+    });
+    expect(parts.status).toBe(200);
+    expect(parts.contentType).toContain('multipart/mixed');
+    const text = String(parts.body);
+    expect(text).toContain('"hello":"hi"');
+    expect(text).toContain('"later":"late"');
+    expect(text.endsWith('\r\n-----\r\n')).toBe(true);
+    const once = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query },
+    });
+    expect(JSON.stringify(once.body)).toContain('answers in parts');
   });
 });

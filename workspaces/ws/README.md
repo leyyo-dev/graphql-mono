@@ -57,7 +57,8 @@ drains.
 
 - Every operation runs through `runtime.subscribe`: the app's middleware once when it starts, then
   the events of a `@GraphqlSubscription` until its iterable ends or the client completes it
-  (`return()` of the iterable). Queries and mutations run over it too.
+  (`return()` of the iterable). Queries and mutations run over it too; one with `@defer` or
+  `@stream` sends its first result, then each later part, as `next` messages.
 - The caller's request of every operation (`CALL_REQUEST` of `@leyyo/core`) is the upgrade
   request, with the text values of the client's `connection_init` payload over its headers, names
   in lower case: a client sends its token there (`connectionParams: { authorization: 'Bearer ...'

@@ -9,7 +9,7 @@ import {
   setupError,
 } from '@leyyo/core';
 import { joinPath } from '@leyyo/common-http';
-import type { GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
+import type { GraphqlPayload, GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
 import {
   HTTP_REQUEST,
   httpServer,
@@ -40,6 +40,7 @@ export interface GraphqlHttp {
 }
 
 const GRAPHQL_MEDIA = 'application/graphql-response+json; charset=utf-8';
+const MULTIPART_MEDIA = 'multipart/mixed; boundary="-"; deferSpec=20220824';
 const JSON_MEDIA = 'application/json; charset=utf-8';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -92,7 +93,10 @@ class GraphqlHttpImpl implements GraphqlHttp {
     const headers: Record<string, string> = {};
     // Read after the operation, in its context, where the middleware set the language.
     let languageOf = (): string | undefined => undefined;
-    const result = await runtime.execute(read, () => {
+    // A client that accepts multipart/mixed takes an answer in parts (@defer, @stream).
+    const isMultipart = /multipart\/mixed/i.test(request.headers['accept'] ?? '');
+    const run = isMultipart ? runtime.subscribe.bind(runtime) : runtime.execute.bind(runtime);
+    const result = await run(read, () => {
       languageOf = asl.bind(() => callLanguage.value);
       const given = correlation.fromHeaders(request.headers);
       if (given !== undefined) {
@@ -105,6 +109,18 @@ class GraphqlHttpImpl implements GraphqlHttp {
       [HTTP_REQUEST, request],
       [CALL_REQUEST, request],
     ]);
+    if (Symbol.asyncIterator in result) {
+      return {
+        status: 200,
+        headers: { ...headers, 'Cache-Control': 'no-cache' },
+        body: undefined,
+        stream: {
+          format: 'multipart',
+          contentType: MULTIPART_MEDIA,
+          chunks: this._parts(result),
+        },
+      };
+    }
     const language = languageOf();
     if (result.errors !== undefined && errorTexts.source !== undefined && language !== undefined) {
       headers['Content-Language'] = language;
@@ -197,6 +213,18 @@ class GraphqlHttpImpl implements GraphqlHttp {
     }
     const status = result.errors?.[0]?.extensions['status'];
     return typeof status === 'number' ? status : 400;
+  }
+
+  /**
+   * The parts of an answer as `multipart/mixed` (the incremental delivery of GraphQL over HTTP,
+   * `deferSpec=20220824`): each payload a JSON part, then the closing boundary.
+   * @yields {string} Each part as it comes.
+   */
+  private async *_parts(payloads: AsyncIterable<GraphqlPayload>): AsyncGenerator<string> {
+    for await (const payload of payloads) {
+      yield `\r\n---\r\nContent-Type: application/json; charset=utf-8\r\n\r\n${JSON.stringify(payload)}`;
+    }
+    yield '\r\n-----\r\n';
   }
 
   private _reply(

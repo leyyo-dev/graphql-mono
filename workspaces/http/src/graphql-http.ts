@@ -1,5 +1,6 @@
 import {
   asl,
+  CALL_REQUEST,
   callLanguage,
   correlation,
   errorTexts,
@@ -100,7 +101,10 @@ class GraphqlHttpImpl implements GraphqlHttp {
       correlation.toHeaders(headers);
       // The fields the caller propagated (W3C baggage), through their rules.
       propagation.fromHeaders(request.headers);
-    }, [[HTTP_REQUEST, request]]);
+    }, [
+      [HTTP_REQUEST, request],
+      [CALL_REQUEST, request],
+    ]);
     const language = languageOf();
     if (result.errors !== undefined && errorTexts.source !== undefined && language !== undefined) {
       headers['Content-Language'] = language;

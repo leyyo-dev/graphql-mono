@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   asl,
+  CALL_REQUEST,
   callLanguage,
   config,
   Container,
@@ -50,6 +51,7 @@ const noteTenant = defineAslRules<{ tenantId: string }>('http_test.Tenant', {
 
 const seenAgents: (string | undefined)[] = [];
 const seenInContext: boolean[] = [];
+const seenCallAgents: (string | undefined)[] = [];
 
 @GraphqlResolver()
 class NoteResolver {
@@ -57,6 +59,7 @@ class NoteResolver {
   @Output('string')
   hello(_input: unknown, ctx: HandlerContext): string {
     seenAgents.push(ctx.find(HTTP_REQUEST)?.headers['user-agent']);
+    seenCallAgents.push(ctx.find(CALL_REQUEST)?.headers['user-agent']);
     // The request stays in the handler contexts, out of the async local storage (ctx.6.2).
     seenInContext.push(asl.find(HTTP_REQUEST) !== undefined);
     return 'hi';
@@ -132,6 +135,7 @@ describe('[2.1] endpoint', () => {
     expect(bodyOf(reply)).toEqual({ data: { hello: 'hi' } });
     expect(seenAgents.at(-1)).toBe('test-agent');
     expect(seenInContext.at(-1)).toBe(false);
+    expect(seenCallAgents.at(-1)).toBe('test-agent');
   });
 
   it('[2.1.2] runs a mutation with variables', async () => {

@@ -91,13 +91,14 @@ class GraphqlHttpImpl implements GraphqlHttp {
       );
     }
     const headers: Record<string, string> = {};
-    // Read after the operation, in its context, where the middleware set the language.
+    // Read after the operation, in its context, where the middleware set the language: the locale
+    // the language policy of leyyo/core accepted (`pt-BR` with @leyyo/i18n-locale, else `pt`).
     let languageOf = (): string | undefined => undefined;
     // A client that accepts multipart/mixed takes an answer in parts (@defer, @stream).
     const isMultipart = /multipart\/mixed/i.test(request.headers['accept'] ?? '');
     const run = isMultipart ? runtime.subscribe.bind(runtime) : runtime.execute.bind(runtime);
     const result = await run(read, () => {
-      languageOf = asl.bind(() => callLanguage.value);
+      languageOf = asl.bind(() => callLanguage.locale);
       const given = correlation.fromHeaders(request.headers);
       if (given !== undefined) {
         asl.setCorrelationId(given);

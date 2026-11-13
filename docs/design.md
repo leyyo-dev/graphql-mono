@@ -153,7 +153,9 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 - Error texts (as in HTTP): the message of an error, and of each item of a multiple error
   (`extensions.items`), is in the call's language (`errorTexts.localize`, the language the
   middleware set in the operation's context); a 5xx keeps `Internal error`. Over HTTP, an answer
-  with errors carries `Content-Language` when the process has error texts.
+  with errors carries `Content-Language` when the process has error texts: the locale of the call
+  (`callLanguage.locale`), the tag the language policy of leyyo/core accepted (`pt` by default,
+  `pt-BR` once `@leyyo/i18n-locale` is attached; 2026-11-14).
 
 ### Resolvers (2026-11-06)
 

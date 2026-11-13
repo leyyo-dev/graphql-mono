@@ -5,6 +5,7 @@ import {
   callLanguage,
   config,
   Container,
+  languagePolicy,
   defineAslRules,
   defineEnricher,
   correlation,
@@ -121,6 +122,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  languagePolicy.$testReset();
   config.$testReset();
   correlation.$testReset();
   httpServer.$testReset();
@@ -308,5 +310,33 @@ describe('[2.5] answers in parts', () => {
       body: { query },
     });
     expect(JSON.stringify(once.body)).toContain('answers in parts');
+  });
+});
+
+/** The locale a caller middleware would set under a locale package's policy. */
+const brazilDef = defineEnricher({ fqn: 'http_test.Brazil', contexts: ['graphql'] });
+brazilDef.setCallback(() => {
+  callLanguage.set('pt-br');
+});
+
+describe('[2.6] locales', () => {
+  it('[2.6.1] Content-Language is the locale the language policy accepted', async () => {
+    errorTexts.use(
+      new MapErrorTextSource({ pt: { NotFoundError: '{{entity}} {{id}} não encontrado' } }),
+    );
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    graphqlHttp.mount(runtime(new PipelineSettings().use(brazilDef)));
+    const ask = (): Promise<HttpReply> =>
+      memory.inject({ method: 'POST', path: '/notes-api/graphql', body: { query: '{ missing }' } });
+    // The default policy of leyyo/core keeps the language only.
+    expect((await ask()).headers['Content-Language']).toBe('pt');
+    languagePolicy.use({
+      accept: (tag) => new Intl.Locale(tag).toString(),
+      negotiate: (header) => header,
+      languageOf: (tag) => new Intl.Locale(tag).language,
+    });
+    const reply = await ask();
+    expect(reply.headers['Content-Language']).toBe('pt-BR');
+    expect(bodyOf(reply)).toMatchObject({ errors: [{ message: 'note 9 não encontrado' }] });
   });
 });

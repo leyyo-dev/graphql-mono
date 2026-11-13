@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphql-ws",
-  "version": "4.1.35",
+  "version": "4.1.36",
   "description": "GraphQL subscriptions of a Leyyo service over WebSocket (graphql-transport-ws), on the port of the http-server of @leyyo/server",
   "keywords": [
     "leyyo",
@@ -59,19 +59,19 @@
     "ws": "^8.23.0"
   },
   "peerDependencies": {
-    "@leyyo/common-http": "^4.1.207",
-    "@leyyo/core": "^4.1.207",
+    "@leyyo/common-http": "^4.1.218",
+    "@leyyo/core": "^4.1.218",
     "@leyyo/graphql": "^4.1.0",
-    "@leyyo/server": "^4.1.57",
+    "@leyyo/server": "^4.1.63",
     "graphql": "^17.1.0"
   },
   "devDependencies": {
-    "@leyyo/common-http": "^4.1.207",
-    "@leyyo/core": "^4.1.207",
-    "@leyyo/server": "^4.1.57",
+    "@leyyo/common-http": "^4.1.218",
+    "@leyyo/core": "^4.1.218",
+    "@leyyo/server": "^4.1.63",
     "graphql": "^17.1.0",
     "@leyyo/graphql": "*",
     "@types/ws": "^8.18.1",
-    "@leyyo/server-node": "^4.1.57"
+    "@leyyo/server-node": "^4.1.63"
   }
 }

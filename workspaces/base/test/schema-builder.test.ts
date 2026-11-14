@@ -199,6 +199,27 @@ describe('[5.1] schema', () => {
       'enum Country {\n  TR\n  US\n}',
     );
   });
+
+  it('[5.1.10] publishes values fixed outside the org with their own names, SET NULL as SET_NULL', () => {
+    // samet-define:literal
+    const OnDeleteItems = ['CASCADE', 'SET NULL', 'RESTRICT'] as const;
+    defineLiteral(OnDeleteItems, 'shop.OnDelete');
+    class RelationDto {
+      @Field('shop.OnDelete') onDelete!: (typeof OnDeleteItems)[number];
+    }
+    setFqn(RelationDto, 'shop.RelationDto');
+
+    @GraphqlResolver()
+    class RelationResolver {
+      @GraphqlQuery() @Output(RelationDto) relation(): undefined {
+        return undefined;
+      }
+    }
+
+    expect(printSchema(schemaBuilder.build([RelationResolver]))).toContain(
+      'enum OnDelete {\n  CASCADE\n  SET_NULL\n  RESTRICT\n}',
+    );
+  });
 });
 
 describe('[5.2] names', () => {

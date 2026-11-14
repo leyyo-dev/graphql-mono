@@ -163,7 +163,10 @@ graphqlEnum.from('in-progress', '2fa'); // ['IN_PROGRESS', '_2FA']
 graphqlEnum.to(OrderStatusItems, 'IN_PROGRESS'); // ['in-progress']
 ```
 
-Uppercase ISO 3166-1 alpha-2 country codes, which the leyyo literal rule allows, are names already
-and are published as they are (`'TR'` → `TR`). Any other value that is not kebab-case is a
-`DeveloperError` (`leyyo.graphql.enum.invalid-value`); a name
-of no value is an `UnknownEnumNameError` (400).
+Values fixed outside the org keep their form (the leyyo literal rule: country codes, health
+states, OpenTelemetry values, the ORMs' referential actions). An uppercase or snake value is a
+name already and is published as it is (`'TR'` → `TR`, `'UP'` → `UP`, `'always_on'` →
+`always_on`); uppercase words joined by single spaces get `_` for each space (`'SET NULL'` →
+`SET_NULL`, and back). Any other value that is not kebab-case is a `DeveloperError`
+(`leyyo.graphql.enum.invalid-value`), two values of one list with the same name are one too
+(`leyyo.graphql.enum.name-clash`); a name of no value is an `UnknownEnumNameError` (400).

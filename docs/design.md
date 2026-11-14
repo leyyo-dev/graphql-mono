@@ -256,7 +256,7 @@ with converted names.
 - The conversion is `graphqlEnum` (class `GraphqlEnum`):
   ```ts
   interface GraphqlEnum {
-    /** The GraphQL names of the values: `'in-progress'` → `'IN_PROGRESS'`, `'2fa'` → `'_2FA'`. */
+    /** The GraphQL names of the values: `'in-progress'` → `'IN_PROGRESS'`, `'2fa'` → `'_2FA'`, `'SET NULL'` → `'SET_NULL'`. */
     from(...values: string[]): string[];
     /** The values of the names, checked against `items`. */
     to<L extends string>(items: readonly L[], ...names: string[]): L[];
@@ -266,10 +266,15 @@ with converted names.
   kebab-case value never starts with `-`, so a leading `_` comes only from the prefix and the
   conversion is one to one (an `X_` prefix would not be: `'x-2fa'` and `'2fa'` both give `X_2FA`).
   Only `__` is reserved in GraphQL; upper case also keeps `TRUE`, `FALSE`, `NULL` valid.
-- Every value must be kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`) or an uppercase ISO 3166-1 alpha-2
-  country code (`^[A-Z]{2}$`, the exception of the literal rule), which is a name already and is
-  published as it is (`'TR'` → `TR`); the schema builder refuses another one with a
-  `DeveloperError`, so names never collide within a list.
+- Every value must be kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`) or a value fixed outside the org,
+  which keeps its form (the leyyo `lit.2.1`, decided 2026-11-14; before, only uppercase country
+  codes): uppercase words joined by `_` or single spaces (`^[A-Z0-9]+([ _][A-Z0-9]+)*$`: `TR`,
+  `UP`, `DEGRADED`, `CASCADE`, `SET NULL`) or lowercase snake with at least one `_`
+  (`^[a-z0-9]+(_[a-z0-9]+)+$`: the OpenTelemetry sampler `always_on`). Such a value is its own name;
+  a space becomes `_` (`'SET NULL'` → `SET_NULL`), and `to` maps the name back to the value. The
+  schema builder refuses another value with a `DeveloperError` (`leyyo.graphql.enum.invalid-value`).
+  Two forms can give one name (`set-null`, `SET NULL`, `SET_NULL`), so `from` names a whole list
+  in one call and refuses a clash (`leyyo.graphql.enum.name-clash`); a list holds one form.
 - `to` checks the names against the literal's `{Domain}Items` and infers `L` from them; never a
   bare cast.
 - On the server, graphql-js maps the values itself (`GraphQLEnumType` with

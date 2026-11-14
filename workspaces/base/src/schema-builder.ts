@@ -539,11 +539,11 @@ class SchemaBuild {
     if (known !== undefined) {
       return known as GraphQLEnumType;
     }
+    // One call for the whole list, so two values of one name are refused (name-clash).
+    const names = graphqlEnum.from(...values.map((value) => String(value)));
     const type = new GraphQLEnumType({
       name: this._name(this._short(fqn)),
-      values: Object.fromEntries(
-        values.map((value) => [graphqlEnum.from(String(value))[0] ?? '', { value }]),
-      ),
+      values: Object.fromEntries(values.map((value, index) => [names[index] ?? '', { value }])),
     });
     this._types.set(key, type);
     return type;

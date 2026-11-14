@@ -24,8 +24,8 @@ describe('[2.1] from', () => {
     expect(graphqlEnum.from('true', 'false', 'null')).toEqual(['TRUE', 'FALSE', 'NULL']);
   });
 
-  it('[2.1.4] refuses a value that is not kebab-case', () => {
-    for (const value of ['', 'In-progress', 'in_progress', '-x', 'x-', 'a--b', 'a.b']) {
+  it('[2.1.4] refuses a value that is not kebab-case nor uppercase or snake', () => {
+    for (const value of ['', 'In-progress', '-x', 'x-', 'a--b', 'a.b']) {
       const error = (() => {
         try {
           graphqlEnum.from(value);
@@ -44,12 +44,71 @@ describe('[2.1] from', () => {
     expect(graphqlEnum.from()).toEqual([]);
   });
 
-  it('[2.1.6] keeps uppercase country codes as they are; other uppercase values are refused', () => {
+  it('[2.1.6] keeps uppercase country codes as they are; mixed-case values are refused', () => {
     expect(graphqlEnum.from('TR', 'US')).toEqual(['TR', 'US']);
     expect(graphqlEnum.to(['TR', 'US'] as const, 'US', 'TR')).toEqual(['US', 'TR']);
-    for (const value of ['TUR', 'T', 'Tr', 'IN-PROGRESS']) {
+    for (const value of ['Tr', 'IN-PROGRESS']) {
       expect(() => graphqlEnum.from(value), value).toThrow(DeveloperError);
     }
+  });
+
+  it('[2.1.7] keeps values fixed outside the org: uppercase and snake as they are, a space as _', () => {
+    expect(graphqlEnum.from('UP', 'DOWN', 'DEGRADED')).toEqual(['UP', 'DOWN', 'DEGRADED']);
+    expect(graphqlEnum.from('always_on', 'parentbased_traceidratio')).toEqual([
+      'always_on',
+      'parentbased_traceidratio',
+    ]);
+    expect(graphqlEnum.from('CASCADE', 'SET NULL', 'NO ACTION', 'SET_DEFAULT')).toEqual([
+      'CASCADE',
+      'SET_NULL',
+      'NO_ACTION',
+      'SET_DEFAULT',
+    ]);
+    expect(graphqlEnum.from('TUR', 'T', '2XX')).toEqual(['TUR', 'T', '_2XX']);
+  });
+
+  it('[2.1.8] refuses any other value that is not kebab-case', () => {
+    for (const value of [
+      'SET  NULL',
+      'SET-NULL',
+      ' UP',
+      'UP ',
+      'Set null',
+      'always_On',
+      '_x',
+      'x_',
+    ]) {
+      const error = (() => {
+        try {
+          graphqlEnum.from(value);
+          return undefined;
+        } catch (e) {
+          return e;
+        }
+      })();
+      expect(error, value).toBeInstanceOf(DeveloperError);
+      expect((error as DeveloperError).code, value).toBe('leyyo.graphql.enum.invalid-value');
+    }
+  });
+
+  it('[2.1.9] refuses two values of one call that give the same name', () => {
+    for (const values of [
+      ['SET NULL', 'SET_NULL'],
+      ['set-null', 'SET NULL'],
+      ['up', 'UP'],
+    ]) {
+      const error = (() => {
+        try {
+          graphqlEnum.from(...values);
+          return undefined;
+        } catch (e) {
+          return e;
+        }
+      })();
+      expect(error, values.join()).toBeInstanceOf(DeveloperError);
+      expect((error as DeveloperError).code).toBe('leyyo.graphql.enum.name-clash');
+    }
+    expect(graphqlEnum.from('UP', 'UP')).toEqual(['UP', 'UP']);
   });
 });
 
@@ -79,5 +138,16 @@ describe('[2.2] to', () => {
     })() as UnknownEnumNameError;
     expect(error.params['name']).toBe('UNKNOWN');
     expect(error.params['$status']).toBe(400);
+  });
+  it('[2.2.4] turns the names of values fixed outside the org back, SET_NULL to SET NULL', () => {
+    // samet-define:literal
+    const ActionItems = ['CASCADE', 'SET NULL', 'NO ACTION', 'always_on'] as const;
+    expect(graphqlEnum.to(ActionItems, 'SET_NULL', 'CASCADE', 'NO_ACTION', 'always_on')).toEqual([
+      'SET NULL',
+      'CASCADE',
+      'NO ACTION',
+      'always_on',
+    ]);
+    expect(() => graphqlEnum.to(ActionItems, 'SET NULL')).toThrow(UnknownEnumNameError);
   });
 });

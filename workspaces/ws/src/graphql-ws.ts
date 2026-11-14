@@ -20,8 +20,23 @@ import { WebSocketServer } from 'ws';
 export interface GraphqlWsOptions {
   /** The path below the context path; `/graphql` by default, next to the HTTP endpoint. */
   readonly path?: string;
-  /** The `Origin` values a browser may connect from; any by default. */
+  /**
+   * The `Origin` values a browser may connect from. Without a list only a browser of the same
+   * origin connects (its `Origin` names the host of the upgrade's `Host` header); a client without
+   * `Origin` (not a browser) connects either way.
+   */
   readonly allowedOrigins?: readonly string[];
+  /**
+   * The headers the client's `connection_init` payload may set (a browser cannot set headers on a
+   * WebSocket); `['authorization']` by default, names in any case. Only text values, and never a
+   * header the upgrade request has: what a gateway set stays.
+   */
+  readonly credentialHeaders?: readonly string[];
+  /**
+   * The operations of one connection that run at the same time (subscriptions, and queries and
+   * mutations not answered yet); 100 by default. One more is answered with an error.
+   */
+  readonly maxOperations?: number;
   /** A client must send `connection_init` within this long; 3 000 by default. */
   readonly connectionInitWaitTimeoutMs?: number;
   /** The largest message; 1 MB by default. */
@@ -45,9 +60,9 @@ export interface GraphqlWs {
   /**
    * Takes the upgrades of `path` (`/graphql` by default) of the attached HTTP server, before it
    * listens. Every operation runs through `runtime.subscribe` with the caller's request as
-   * `CALL_REQUEST`: the headers of the upgrade request with the values of the client's
-   * `connection_init` payload over them (`{ authorization: 'Bearer ...' }`, names in lower case),
-   * so `@Authenticate` and the caller middleware read them.
+   * `CALL_REQUEST`: the headers of the upgrade request, and of the client's `connection_init`
+   * payload (`{ authorization: 'Bearer ...' }`) only the `credentialHeaders` the upgrade request
+   * lacks, so `@Authenticate` and the caller middleware read them.
    * @throws {DeveloperError} `leyyo.graphql.no-server` when no HTTP server is attached,
    * `leyyo.http.upgrade-unsupported` for a server that cannot upgrade.
    */
@@ -76,6 +91,10 @@ class GraphqlWsImpl implements GraphqlWs {
     const path = joinPath(http.contextPath, options.path ?? '/graphql');
     const origins =
       options.allowedOrigins === undefined ? undefined : new Set(options.allowedOrigins);
+    const credentials = (options.credentialHeaders ?? ['authorization']).map((h) =>
+      h.toLowerCase(),
+    );
+    const maxOperations = options.maxOperations ?? 100;
     const server = new WebSocketServer({
       noServer: true,
       maxPayload: options.maxPayloadBytes ?? 1_048_576,
@@ -85,6 +104,14 @@ class GraphqlWsImpl implements GraphqlWs {
         schema: runtime.schema,
         connectionInitWaitTimeout: options.connectionInitWaitTimeoutMs ?? 3_000,
         onSubscribe: (ctx, _id, payload) => {
+          // The operation itself is in `subscriptions` already, until it ends.
+          if (Object.keys(ctx.subscriptions).length > maxOperations) {
+            return [
+              new GraphQLError(
+                `The connection runs ${String(maxOperations)} operations already; end one first`,
+              ),
+            ];
+          }
           const request: GraphqlRequest = {
             query: payload.query,
             ...(payload.variables === undefined || payload.variables === null
@@ -102,7 +129,7 @@ class GraphqlWsImpl implements GraphqlWs {
           }
           const values: OperationValues = {
             request,
-            callRequest: this._callRequestOf(ctx.extra.request, ctx.connectionParams),
+            callRequest: this._callRequestOf(ctx.extra.request, ctx.connectionParams, credentials),
           };
           return {
             schema: runtime.schema,
@@ -129,8 +156,7 @@ class GraphqlWsImpl implements GraphqlWs {
     http.addUpgrade({
       path,
       handle: (request, socket, head) => {
-        const origin = request.headers.origin;
-        if (origin !== undefined && origins !== undefined && !origins.has(origin)) {
+        if (!this._isOriginAllowed(request, origins)) {
           socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
           return;
         }
@@ -153,12 +179,41 @@ class GraphqlWsImpl implements GraphqlWs {
   }
 
   /**
+   * Whether a browser may connect: its `Origin` is one of `origins`, or without a list the origin
+   * of the upgrade itself (its `Host`). A client without `Origin` (not a browser) may.
+   */
+  private _isOriginAllowed(
+    request: IncomingMessage,
+    origins: ReadonlySet<string> | undefined,
+  ): boolean {
+    const { origin, host } = request.headers;
+    if (origin === undefined) {
+      return true;
+    }
+    if (origins !== undefined) {
+      return origins.has(origin);
+    }
+    if (host === undefined) {
+      return false;
+    }
+    try {
+      // The Host header read with the origin's scheme, so a default port written out matches.
+      const given = new URL(origin);
+      return given.host === new URL(`${given.protocol}//${host}`).host;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * The caller's request of an operation: the upgrade request, with the text values of the
-   * client's `connection_init` payload over its headers.
+   * client's `connection_init` payload for the headers of `credentials` that the upgrade request
+   * does not have.
    */
   private _callRequestOf(
     request: IncomingMessage,
     params: Readonly<Record<string, unknown>> | undefined,
+    credentials: readonly string[],
   ): CallRequest {
     const headers: Record<string, string> = {};
     for (const [name, value] of Object.entries(request.headers)) {
@@ -166,9 +221,10 @@ class GraphqlWsImpl implements GraphqlWs {
         headers[name] = typeof value === 'string' ? value : value.join(', ');
       }
     }
-    for (const [name, value] of Object.entries(params ?? {})) {
-      if (typeof value === 'string') {
-        headers[name.toLowerCase()] = value;
+    for (const [given, value] of Object.entries(params ?? {})) {
+      const name = given.toLowerCase();
+      if (typeof value === 'string' && credentials.includes(name) && !(name in headers)) {
+        headers[name] = value;
       }
     }
     const url = new URL(request.url ?? '/', 'http://localhost');

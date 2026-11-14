@@ -26,9 +26,13 @@ meets the types. This holds for every rule below.
 5. Views (decided again 2026-11-06, replacing `OrderAdmin`): one type per DTO with every field.
    A field the output pipeline may leave out at run time is nullable: sent only in some views
    (`@Expose`), or only to some callers (`@CanView`, `@DenyView`). The view (`@Output({ view })`
-   or a middleware's `VIEW`) and the field rules work as in HTTP; a field left out is `null`. Not
-   a type per view: a view picked at run time would have fields its type lacks, and two types of
-   one DTO share no fragments or field resolvers.
+   or a middleware's `VIEW`) and the field rules work as in HTTP; a field left out is `null`, with
+   no error, so a caller cannot tell a hidden field from an empty one (unlike Hot Chocolate and
+   graphql-shield, which answer an error). A `@GraphqlField` named like a field with view rules
+   (2026-11-14) never runs for a caller who may not see that field and is `null` (a batch field is
+   left out of the batch); otherwise a resolver would give what the output pipeline hides. Not a
+   type per view: a view picked at run time would have fields its type lacks, and two types of one
+   DTO share no fragments or field resolvers.
 6. `Map`, `Record`, `object`, `unknown` and unions of several types are the `JSON` scalar.
 7. Arguments: the fields of the `@Input` DTO are the arguments of the field
    (`orders(status: RunStatus, limit: Int)`); nested objects are input types. An input that is
@@ -91,16 +95,19 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 ### Limits and introspection (2026-11-06)
 
 - `GraphqlConfig` (`GRAPHQL_*`), read for every operation (so a change at run time counts):
-  | Setting                                                          | Env                     | Default                                             |
-  | ---------------------------------------------------------------- | ----------------------- | --------------------------------------------------- |
-  | deepest nesting of fields                                        | `GRAPHQL_MAX_DEPTH`     | `10`                                                |
-  | most fields of an operation, fragments expanded, aliases counted | `GRAPHQL_MAX_FIELDS`    | `500`                                               |
-  | introspection (`__schema`, `__type`)                             | `GRAPHQL_INTROSPECTION` | off when `DEPLOY_ENV` is `production`, on elsewhere |
+  | Setting                                                          | Env                     | Default                                                            |
+  | ---------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------ |
+  | deepest nesting of fields                                        | `GRAPHQL_MAX_DEPTH`     | `10`                                                               |
+  | most fields of an operation, fragments expanded, aliases counted | `GRAPHQL_MAX_FIELDS`    | `500`                                                              |
+  | most tokens of the operation's text, checked while parsing       | `GRAPHQL_MAX_TOKENS`    | `10000`                                                            |
+  | introspection (`__schema`, `__type`)                             | `GRAPHQL_INTROSPECTION` | on only with `IS_LOCAL` or `DEPLOY_ENV=development`, off elsewhere |
 - The check runs after validation and before any middleware or resolver; a refused operation
   has no `data` (400 over HTTP): `QueryTooDeepError` (`depth`, `maxDepth`),
   `QueryTooLargeError` (`fields`, `maxFields`), `IntrospectionOffError`.
-- The schema's own fields are not counted, so a client's introspection query fits the limits;
-  `__typename` is always allowed.
+- The schema's own fields (`__schema`, `__type` and everything below them) count against
+  `GRAPHQL_MAX_FIELDS` but not against `GRAPHQL_MAX_DEPTH`, so a client's introspection query
+  fits the depth; `__typename` is always allowed. Each fragment is measured once and the walk
+  stops at the first limit passed, so a document of many spreads costs no more than its size.
 - An operation reads the config, so it needs the config loaded: the lifecycle does it at its
   `config` stage; tests load it (`config.load(...)`).
 
@@ -140,9 +147,11 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   resolver's own `@Timeout` ends only its field.
 - An app check of the `input` stage is refused at `create` (`leyyo.graphql.app-input-check`): an
   operation has no single input. Put it on the resolvers.
-- `@Public`: the app's security middleware is left out only when every root field of the
-  operation is `@Public` (on its method or its class); introspection fields (`__*`) count as
-  public. One private root field and it runs.
+- `@Public`: the app's security middleware is left out only when every resolver the operation
+  selects is `@Public` (on its method or its class): its root fields and the field resolvers
+  below them, in every fragment of the document. A field without a resolver of its own (a
+  property of the parent, introspection fields `__*`) decides nothing. One private resolver,
+  e.g. `{ shop { ownerEmail } }` with a public `shop` and a private `ownerEmail`, and it runs.
 - A field resolver reads its parent with `graphqlEngine.parentOf(ctx)`: what the parent's
   resolver sent, as plain data. It is kept per call (a `WeakMap` of the handler context), never in
   the shared context, so sibling fields running at once never see each other's parent.
@@ -257,8 +266,10 @@ with converted names.
   kebab-case value never starts with `-`, so a leading `_` comes only from the prefix and the
   conversion is one to one (an `X_` prefix would not be: `'x-2fa'` and `'2fa'` both give `X_2FA`).
   Only `__` is reserved in GraphQL; upper case also keeps `TRUE`, `FALSE`, `NULL` valid.
-- Every value must be kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`); the schema builder refuses another
-  one with a `DeveloperError`, so names never collide.
+- Every value must be kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`) or an uppercase ISO 3166-1 alpha-2
+  country code (`^[A-Z]{2}$`, the exception of the literal rule), which is a name already and is
+  published as it is (`'TR'` → `TR`); the schema builder refuses another one with a
+  `DeveloperError`, so names never collide within a list.
 - `to` checks the names against the literal's `{Domain}Items` and infers `L` from them; never a
   bare cast.
 - On the server, graphql-js maps the values itself (`GraphQLEnumType` with
@@ -282,6 +293,7 @@ with converted names.
 | ----------------- | --------------------- | -------------------------------------------------------------------- |
 | `workspaces/base` | `@leyyo/graphql`      | resolvers, the schema builder, running them in the `graphql` context |
 | `workspaces/http` | `@leyyo/graphql-http` | the `/graphql` endpoint on the `http-server` of `@leyyo/server`      |
+| `workspaces/ws`   | `@leyyo/graphql-ws`   | subscriptions over WebSocket (graphql-transport-ws) on the same port |
 
 No `graphql-contracts` (nothing shared between backends) and no `graphql-types` yet. The standard
 queries and mutations of an entity belong to leyyo/entity-mono (`@leyyo/entity-graphql`), as

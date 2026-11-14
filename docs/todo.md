@@ -13,4 +13,3 @@ The decisions are in `docs/design.md`; this file lists what is still to build or
 - [2][low] Write the Angular client (postponed 2026-11-06 to a later phase; the org's Angular
   library does not exist yet): the GraphQL client over `HttpClient`, with the enum translation
   link.
-- [4][low] Add field access (IAM), when it comes.

@@ -21,8 +21,8 @@ import {
   provider,
   Registry,
   setFqn,
-  type ConfigSource,
   type HandlerContext,
+  envSource,
 } from '@leyyo/core';
 import {
   graphqlEngine,
@@ -117,8 +117,7 @@ const bodyOf = (reply: HttpReply): unknown => JSON.parse(reply.body as string);
 
 // Operations read GraphqlConfig, which the lifecycle loads in a service.
 beforeEach(() => {
-  const empty: ConfigSource = { name: 'test', keys: () => [], get: () => undefined };
-  config.load({ sources: [empty] });
+  config.load({ sources: [envSource({ env: {} })] });
 });
 
 afterEach(() => {

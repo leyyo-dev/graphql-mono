@@ -60,10 +60,14 @@ drains.
   (`return()` of the iterable). Queries and mutations run over it too; one with `@defer` or
   `@stream` sends its first result, then each later part, as `next` messages.
 - The caller's request of every operation (`CALL_REQUEST` of `@leyyo/core`) is the upgrade
-  request, with the text values of the client's `connection_init` payload over its headers, names
-  in lower case: a client sends its token there (`connectionParams: { authorization: 'Bearer ...'
-}`, since a browser cannot set headers on a WebSocket), and `@Authenticate` of `@leyyo/security`
-  and the caller middleware read it. The correlation id and the baggage come from the same
-  headers.
-- Options of `mount`: `path` (`/graphql`), `allowedOrigins` (a browser of another origin gets 403),
+  request. The client's `connection_init` payload adds only the headers of `credentialHeaders`
+  (`['authorization']` by default) that the upgrade request lacks, as text: a client sends its
+  token there (`connectionParams: { authorization: 'Bearer ...' }`, since a browser cannot set
+  headers on a WebSocket), and `@Authenticate` of `@leyyo/security` and the caller middleware read
+  it. A header the upgrade request has (set by a gateway) is never replaced. The correlation id and
+  the baggage come from the same headers.
+- Options of `mount`: `path` (`/graphql`), `allowedOrigins` (a browser of another origin gets 403;
+  without a list only a browser of the upgrade's own origin, its `Host`, connects),
+  `credentialHeaders` (`['authorization']`), `maxOperations` (100 at once per connection; one more
+  is answered with an error),
   `connectionInitWaitTimeoutMs` (3 000) and `maxPayloadBytes` (1 MB).

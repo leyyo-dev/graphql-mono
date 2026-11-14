@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphql",
-  "version": "4.1.36",
+  "version": "4.1.37",
   "description": "GraphQL for the Leyyo platform: resolvers on the DI of @leyyo/core, their schema, and their validators, pipes and middleware in the graphql context",
   "keywords": [
     "leyyo",
@@ -55,13 +55,14 @@
   },
   "peerDependencies": {
     "@leyyo/core": "^4.1.218",
-    "@leyyo/doc": "^4.1.38",
+    "@leyyo/doc": "^4.1.39",
     "graphql": "^17.1.0"
   },
   "devDependencies": {
     "@leyyo/common-http": "^4.1.218",
     "@leyyo/core": "^4.1.218",
-    "@leyyo/doc": "^4.1.38",
+    "@leyyo/doc": "^4.1.39",
+    "@leyyo/security": "^0.1.19",
     "graphql": "^17.1.0"
   }
 }

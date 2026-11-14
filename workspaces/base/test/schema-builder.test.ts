@@ -178,6 +178,27 @@ describe('[5.1] schema', () => {
       'type Key {\n  id: ID!\n  parentId: ID\n}',
     );
   });
+
+  it('[5.1.9] publishes a literal of country codes with the codes as names, and the service starts', () => {
+    // samet-define:literal
+    const CountryItems = ['TR', 'US'] as const;
+    defineLiteral(CountryItems, 'shop.Country');
+    class AddressDto {
+      @Field('shop.Country') country!: (typeof CountryItems)[number];
+    }
+    setFqn(AddressDto, 'shop.AddressDto');
+
+    @GraphqlResolver()
+    class AddressResolver {
+      @GraphqlQuery() @Output(AddressDto) address(): undefined {
+        return undefined;
+      }
+    }
+
+    expect(printSchema(schemaBuilder.build([AddressResolver]))).toContain(
+      'enum Country {\n  TR\n  US\n}',
+    );
+  });
 });
 
 describe('[5.2] names', () => {

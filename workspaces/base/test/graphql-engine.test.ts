@@ -18,6 +18,7 @@ import {
   errorTexts,
   Expose,
   Field,
+  fieldGuard,
   ForbiddenError,
   Input,
   MapErrorTextSource,
@@ -26,19 +27,22 @@ import {
   Output,
   PipelineSettings,
   registry,
+  ROLES,
   setFqn,
   Timeout,
   token,
   type AnyClass,
-  type ConfigSource,
   type DurationReport,
   type HandlerContext,
   testResets,
   tracing,
   type CallTracer,
   type TraceSpan,
+  envSource,
 } from '@leyyo/core';
 import { HttpList, PageQuery } from '@leyyo/common-http';
+import { CanView, DenyView, fieldAccess } from '@leyyo/security';
+import { printSchema } from 'graphql';
 import {
   graphqlCall,
   graphqlEngine,
@@ -269,6 +273,38 @@ class TaskResolver {
   }
 }
 
+class ShopDto {
+  @Field('integer') id!: number;
+}
+setFqn(ShopDto, 'engine_test.ShopDto');
+
+@GraphqlResolver(ShopDto)
+class ShopResolver {
+  @GraphqlQuery()
+  @Public()
+  @Output(ShopDto)
+  shop(): ShopDto {
+    return { id: 1 };
+  }
+
+  @GraphqlField()
+  @Output('string')
+  ownerEmail(): string {
+    calls.push(`ownerEmail as ${String(asl.find(USER))}`);
+    return 'owner@shop.test';
+  }
+}
+
+/** A runtime of the shop alone, with the identify and guard middleware. */
+function shopRuntime(): GraphqlRuntime {
+  const settings = new PipelineSettings().use(identifyDef).use(guardDef);
+  return graphqlEngine.create({
+    resolvers: [ShopResolver],
+    container: new Container({ classes: [ShopResolver] }),
+    pipeline: settings,
+  });
+}
+
 function runtime(...middleware: ('identify' | 'guard' | 'input')[]): GraphqlRuntime {
   const settings = new PipelineSettings();
   for (const name of middleware) {
@@ -282,13 +318,8 @@ function runtime(...middleware: ('identify' | 'guard' | 'input')[]): GraphqlRunt
   });
 }
 
-function load(values: Record<string, unknown>): void {
-  const source: ConfigSource = {
-    name: 'test',
-    keys: () => Object.keys(values),
-    get: (key) => values[key],
-  };
-  config.load({ sources: [source] });
+function load(values: Record<string, string>): void {
+  config.load({ sources: [envSource({ env: { ...values } })] });
 }
 
 // Operations read GraphqlConfig, which the lifecycle loads in a service.
@@ -367,6 +398,22 @@ describe('[6.1] operations', () => {
     expect(calls).toEqual(['identify']);
     const mixed = await runtime('identify', 'guard').execute({ query: '{ health tasks { id } }' });
     expect(mixed.errors?.[0]?.extensions).toMatchObject({ status: 403 });
+  });
+
+  it('[6.1.15] runs the app security middleware when a field resolver below a public root is not public', async () => {
+    calls.length = 0;
+    const open = await shopRuntime().execute({ query: '{ shop { id } }' });
+    expect(open.data).toEqual({ shop: { id: 1 } });
+    expect(calls).toEqual(['identify']);
+    calls.length = 0;
+    for (const query of [
+      '{ shop { ownerEmail } }',
+      '{ shop { ...Owner } } fragment Owner on Shop { ownerEmail }',
+    ]) {
+      const refused = await shopRuntime().execute({ query });
+      expect(refused.errors?.[0]?.extensions).toMatchObject({ status: 403 });
+    }
+    expect(calls).toEqual(['identify', 'guard', 'identify', 'guard']);
   });
 
   it('[6.1.8] answers syntax and validation errors without running anything', async () => {
@@ -500,6 +547,52 @@ describe('[6.3] limits', () => {
     load({ DEPLOY_ENV: 'production', GRAPHQL_INTROSPECTION: 'true' });
     const result = await runtime().execute({ query: '{ __type(name: "Query") { name } }' });
     expect(result.data).toEqual({ __type: { name: 'Query' } });
+  });
+
+  it('[6.3.5] measures each fragment once and stops at the first limit passed', async () => {
+    // Every fragment spreads the one before twice: 2^40 fields once expanded.
+    const levels = Array.from(
+      { length: 40 },
+      (_, i) => `fragment F${String(i + 1)} on Query { ...F${String(i)} ...F${String(i)} }`,
+    );
+    const query = `{ ...F40 } fragment F0 on Query { health } ${levels.join(' ')}`;
+    const started = Date.now();
+    const result = await runtime().execute({ query });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(result.errors?.[0]?.extensions).toMatchObject({
+      name: 'leyyo.graphql.QueryTooLargeError',
+    });
+  });
+
+  it('[6.3.6] refuses an operation of more tokens than GRAPHQL_MAX_TOKENS before parsing it through', async () => {
+    load({ GRAPHQL_MAX_TOKENS: '5' });
+    const result = await runtime().execute({ query: '{ a: health b: health c: health }' });
+    expect(result.data).toBeUndefined();
+    expect(result.errors?.[0]?.message).toContain('tokens');
+  });
+
+  it('[6.3.7] counts the fields below __schema and __type against GRAPHQL_MAX_FIELDS', async () => {
+    load({ GRAPHQL_MAX_FIELDS: '2' });
+    const result = await runtime().execute({
+      query: '{ __schema { queryType { name kind } } }',
+    });
+    expect(result.errors?.[0]?.extensions).toMatchObject({
+      name: 'leyyo.graphql.QueryTooLargeError',
+    });
+  });
+
+  it('[6.3.8] answers introspection only on a developer machine or in development', async () => {
+    const query = '{ __type(name: "Query") { name } }';
+    for (const env of ['staging', 'test']) {
+      load({ DEPLOY_ENV: env });
+      expect((await runtime().execute({ query })).errors?.[0]?.extensions).toMatchObject({
+        name: 'leyyo.graphql.IntrospectionOffError',
+      });
+    }
+    load({ DEPLOY_ENV: 'staging', IS_LOCAL: 'true' });
+    expect((await runtime().execute({ query })).data).toEqual({ __type: { name: 'Query' } });
+    load({ DEPLOY_ENV: 'development' });
+    expect((await runtime().execute({ query })).data).toEqual({ __type: { name: 'Query' } });
   });
 });
 
@@ -830,5 +923,118 @@ describe('[6.10] @defer and @stream', () => {
     expect(once.errors?.length).toBeGreaterThan(0);
     expect(runtime.schema.getDirective('defer')).toBeDefined();
     expect(runtime.schema.getDirective('stream')).toBeDefined();
+  });
+});
+
+class EmployeeDto {
+  @Field('text') name!: string;
+  @CanView({ role: ['hr'] }) @Field('integer | undefined') salary?: number;
+  @CanView({ role: ['hr'] }) @Field('integer | undefined') bonus?: number;
+  @DenyView({ role: ['intern'] }) @Field('text | undefined') rank?: string;
+}
+setFqn(EmployeeDto, 'engine_test.EmployeeDto');
+
+const resolved: string[] = [];
+
+@GraphqlResolver(EmployeeDto)
+class EmployeeResolver {
+  @GraphqlQuery()
+  @Output('engine_test.EmployeeDto[]')
+  employees(): EmployeeDto[] {
+    return [
+      Object.assign(new EmployeeDto(), { name: 'ada', salary: 100 }),
+      Object.assign(new EmployeeDto(), { name: 'alan', salary: 200 }),
+    ];
+  }
+
+  @GraphqlField()
+  @Output('integer')
+  bonus(_input: unknown, ctx: HandlerContext): number {
+    const employee = graphqlEngine.parentOf(ctx) as EmployeeDto;
+    resolved.push(`bonus ${employee.name}`);
+    return (employee.salary ?? 0) / 10;
+  }
+
+  @GraphqlField({ isBatch: true })
+  @Output('text[]')
+  rank(_input: unknown, ctx: HandlerContext): string[] {
+    const employees = graphqlEngine.parentsOf(ctx) as EmployeeDto[];
+    resolved.push(`rank ${String(employees.length)}`);
+    return employees.map((e) => `rank of ${e.name}`);
+  }
+}
+
+describe('[6.11] field rules of @leyyo/security', () => {
+  const employeeRuntime = (): GraphqlRuntime =>
+    graphqlEngine.create({
+      resolvers: [EmployeeResolver],
+      container: new Container({ classes: [EmployeeResolver] }),
+    });
+  const query = '{ employees { name salary bonus rank } }';
+
+  beforeEach(() => {
+    fieldGuard.use(fieldAccess);
+    resolved.length = 0;
+  });
+
+  afterEach(() => {
+    fieldGuard.$testReset();
+  });
+
+  it('[6.11.1] a field a caller may not see is null, also when a field resolver gives it', async () => {
+    const result = await employeeRuntime().execute({ query });
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      employees: [
+        { name: 'ada', salary: null, bonus: null, rank: 'rank of ada' },
+        { name: 'alan', salary: null, bonus: null, rank: 'rank of alan' },
+      ],
+    });
+    expect(resolved).toEqual(['rank 2']);
+  });
+
+  it('[6.11.2] a caller who may see it gets the value from the field resolver', async () => {
+    const result = await employeeRuntime().execute({ query }, (ctx) => {
+      ctx.set(ROLES, ['hr']);
+    });
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      employees: [
+        { name: 'ada', salary: 100, bonus: 10, rank: 'rank of ada' },
+        { name: 'alan', salary: 200, bonus: 20, rank: 'rank of alan' },
+      ],
+    });
+    expect(resolved).toEqual(['bonus ada', 'bonus alan', 'rank 2']);
+  });
+
+  it('[6.11.3] a denied batch field never runs and is null for every parent', async () => {
+    const result = await employeeRuntime().execute(
+      { query: '{ employees { name rank } }' },
+      (ctx) => {
+        ctx.set(ROLES, ['intern']);
+      },
+    );
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      employees: [
+        { name: 'ada', rank: null },
+        { name: 'alan', rank: null },
+      ],
+    });
+    expect(resolved).toEqual([]);
+  });
+
+  it('[6.11.4] fields with view rules are nullable in the schema', () => {
+    const text = printSchema(employeeRuntime().schema);
+    expect(text).toContain(
+      [
+        'type Employee {',
+        '  name: String!',
+        '  salary: Int',
+        '  bonus: Int',
+        '  rank: String',
+        '}',
+      ].join('\n'),
+    );
   });
 });

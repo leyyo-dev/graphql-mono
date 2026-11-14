@@ -8,6 +8,7 @@ import {
   DeveloperError,
   durationLimits,
   errorTexts,
+  fieldGuard,
   HandlerContext,
   logger,
   MultipleError,
@@ -30,7 +31,11 @@ import {
   getOperationAST,
   GraphQLError,
   parse,
+  TypeInfo,
   validate,
+  visit,
+  visitWithTypeInfo,
+  BREAK,
   type DocumentNode,
   type ExecutionResult,
   type SubsequentIncrementalExecutionResult,
@@ -45,7 +50,7 @@ import { GraphqlConfig } from './config/graphql.config.ts';
 import { IntrospectionOffError } from './introspection-off.error.ts';
 import { QueryTooDeepError } from './query-too-deep.error.ts';
 import { QueryTooLargeError } from './query-too-large.error.ts';
-import { resolverClasses, resolversOf, type GraphqlEndpoint } from './resolver.ts';
+import { resolverClasses, type GraphqlEndpoint } from './resolver.ts';
 import { schemaBuilder } from './schema-builder.ts';
 
 /** Options of `graphqlEngine.create`. */
@@ -80,7 +85,8 @@ export interface GraphqlRuntime {
   readonly schema: GraphQLSchema;
   /**
    * Runs one operation in its own `graphql` context: the app's enrichers and request checks once
-   * (its security middleware left out when every root field is `@Public`), its interceptors
+   * (its security middleware left out when every resolver the operation selects, root fields and
+   * field resolvers alike, is `@Public`), its interceptors
    * around the operation, then each resolver with its own middleware in a fork of that context.
    * Never throws: errors are in `errors`, with `extensions: { name, status, params }`. `prepare`
    * lets the transport put its own data into the context before the middleware runs; `locals`
@@ -156,7 +162,6 @@ interface Parents {
 
 const CONTEXT = 'graphql';
 
-/** The fields at the root of an operation, fragments included. */
 /** Whether the result of an operation comes in parts (a subscription, `@defer`, `@stream`). */
 function isAsyncIterable(value: unknown): value is AsyncIterable<GraphqlPayload> {
   return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
@@ -172,32 +177,6 @@ async function* payloadsOf(
 ): AsyncGenerator<GraphqlPayload> {
   yield first;
   yield* later;
-}
-
-function rootFieldsOf(document: DocumentNode, operation: OperationDefinitionNode): string[] {
-  const fragments = new Map(
-    document.definitions.flatMap((d) =>
-      d.kind === 'FragmentDefinition' ? [[d.name.value, d.selectionSet] as const] : [],
-    ),
-  );
-  const names: string[] = [];
-  const walk = (set: SelectionSetNode, seen: Set<string>): void => {
-    for (const selection of set.selections) {
-      if (selection.kind === 'Field') {
-        names.push(selection.name.value);
-      } else if (selection.kind === 'InlineFragment') {
-        walk(selection.selectionSet, seen);
-      } else if (!seen.has(selection.name.value)) {
-        seen.add(selection.name.value);
-        const fragment = fragments.get(selection.name.value);
-        if (fragment !== undefined) {
-          walk(fragment, seen);
-        }
-      }
-    }
-  };
-  walk(operation.selectionSet, new Set());
-  return names;
 }
 
 /** The items of a multiple error (one level), their messages in the call's language. */
@@ -233,8 +212,11 @@ function toGraphqlError(result: HandlerResult & { readonly ok: false }): GraphQL
 class GraphqlRuntimeImpl implements GraphqlRuntime {
   readonly schema: GraphQLSchema;
   private readonly _settings: PipelineSettings;
-  /** Whether a root field (`query:orders`) is `@Public`, on its method or its class. */
-  private readonly _public = new Map<string, boolean>();
+  /**
+   * Whether the resolver behind a field of the schema (its `resolve`, or `subscribe` of a
+   * subscription) is `@Public`, on its method or its class.
+   */
+  private readonly _public = new Map<GraphQLFieldResolver<unknown, unknown>, boolean>();
 
   constructor(
     options: GraphqlEngineOptions,
@@ -266,25 +248,26 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         ...(options.container === undefined ? {} : { container: options.container }),
       });
     const resolvers = options.resolvers ?? resolverClasses();
-    for (const cls of resolvers) {
-      // `@Public` of a security package carries the tag `opens-security`.
-      const marks = registry.decoratorsOf(cls, { tags: ['opens-security'] });
-      for (const endpoint of resolversOf(cls)) {
-        if (endpoint.kind !== 'field') {
-          this._public.set(
-            `${endpoint.kind}:${endpoint.name}`,
-            marks.some((m) => m.member === undefined || m.member === endpoint.member),
-          );
-        }
-      }
-    }
     this.schema = schemaBuilder.build(resolvers, {
-      resolve: (endpoint) =>
-        endpoint.kind === 'subscription'
-          ? this._subscriber(compile(endpoint))
-          : endpoint.isBatch
-            ? this._batchResolver(compile(endpoint))
-            : this._resolver(compile(endpoint)),
+      resolve: (endpoint) => {
+        const own =
+          endpoint.kind === 'subscription'
+            ? this._subscriber(compile(endpoint))
+            : endpoint.isBatch
+              ? this._batchResolver(compile(endpoint))
+              : this._resolver(compile(endpoint));
+        const fn =
+          endpoint.parent !== undefined && fieldGuard.mayHide(endpoint.parent, endpoint.name)
+            ? this._guarded(endpoint.parent, endpoint.name, own)
+            : own;
+        // `@Public` of a security package carries the tag `opens-security`.
+        const marks = registry.decoratorsOf(endpoint.host, { tags: ['opens-security'] });
+        this._public.set(
+          fn,
+          marks.some((m) => m.member === undefined || m.member === endpoint.member),
+        );
+        return fn;
+      },
     });
   }
 
@@ -320,7 +303,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   ): Promise<ExecutionResult | AsyncIterable<GraphqlPayload>> {
     let document: DocumentNode;
     try {
-      document = parse(request.query);
+      document = parse(request.query, { maxTokens: config.get(GraphqlConfig).maxTokens });
     } catch (e) {
       return { errors: [e instanceof GraphQLError ? e : new GraphQLError(String(e))] };
     }
@@ -354,9 +337,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       operationType: kind,
       ...(operation.name === undefined ? {} : { operationName: operation.name.value }),
     });
-    const isPublic = rootFieldsOf(document, operation).every(
-      (name) => name.startsWith('__') || this._public.get(`${kind}:${name}`) === true,
-    );
+    const isPublic = this._isPublic(document, operation);
     const ctx = new HandlerContext({
       context: CONTEXT,
       host: GraphqlRuntimeImpl,
@@ -478,52 +459,116 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   }
 
   /**
+   * Whether every resolver the operation selects is `@Public`: its root fields and the field
+   * resolvers below them, fragments included. A field without a resolver of its own (a property of
+   * the parent, `__typename`, the schema's fields) decides nothing. The fragments of the document
+   * are all looked at, also those of another operation, so a doubt keeps the security middleware.
+   */
+  private _isPublic(document: DocumentNode, operation: OperationDefinitionNode): boolean {
+    const typeInfo = new TypeInfo(this.schema);
+    const found = { isPrivate: false };
+    const visitor = visitWithTypeInfo(typeInfo, {
+      Field: () => {
+        const def = typeInfo.getFieldDef();
+        const fn = def?.subscribe ?? def?.resolve;
+        if (fn !== undefined && this._public.get(fn) === false) {
+          found.isPrivate = true;
+          return BREAK;
+        }
+        return undefined;
+      },
+    });
+    const definitions = document.definitions.filter(
+      (d) => d === operation || d.kind === 'FragmentDefinition',
+    );
+    for (const definition of definitions) {
+      visit(definition, visitor);
+      if (found.isPrivate) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
    * Refuses an operation beyond the limits of `GraphqlConfig`, before anything runs: deeper
    * than `maxDepth`, more fields than `maxFields` (fragments expanded, aliases counted), or asking
-   * for the schema while introspection is off. The schema's own fields (`__schema`, `__type`) are
-   * not counted, so a client's introspection query fits.
+   * for the schema while introspection is off. The schema's own fields (`__schema`, `__type`) and
+   * their subtrees count against `maxFields`, not against `maxDepth`, so a client's introspection
+   * query fits its depth. Each fragment is measured once, and the walk stops at the first limit
+   * passed, so a document of many spreads costs no more than its size.
    * @throws {QueryTooDeepError} {QueryTooLargeError} {IntrospectionOffError}
    */
   private _checkLimits(document: DocumentNode, operation: OperationDefinitionNode): void {
     const { maxDepth, maxFields, introspection } = config.get(GraphqlConfig);
-    const isIntrospectionOn = introspection ?? config.get(CommonConfig).deployEnv !== 'production';
+    const common = config.get(CommonConfig);
+    const isIntrospectionOn =
+      introspection ?? (common.isLocal || common.deployEnv === 'development');
     const fragments = new Map(
       document.definitions.flatMap((d) =>
         d.kind === 'FragmentDefinition' ? [[d.name.value, d.selectionSet] as const] : [],
       ),
     );
+    /** The fields and the depth below its spread of each fragment walked, by name and schema part. */
+    const measured = new Map<string, { readonly fields: number; readonly depth: number }>();
     let fields = 0;
-    let depth = 0;
-    const walk = (set: SelectionSetNode, level: number): void => {
+    const count = (added: number): void => {
+      fields += added;
+      if (fields > maxFields) {
+        throw new QueryTooLargeError({ fields, maxFields });
+      }
+    };
+    const reach = (depth: number): void => {
+      if (depth > maxDepth) {
+        throw new QueryTooDeepError({ depth, maxDepth });
+      }
+    };
+    /** Walks a set whose fields are at `level`; gives the deepest level of its counted fields. */
+    const walk = (set: SelectionSetNode, level: number, isSchemaPart: boolean): number => {
+      let deepest = level - 1;
       for (const selection of set.selections) {
         if (selection.kind === 'InlineFragment') {
-          walk(selection.selectionSet, level);
+          deepest = Math.max(deepest, walk(selection.selectionSet, level, isSchemaPart));
         } else if (selection.kind === 'FragmentSpread') {
           // Validation refused fragment cycles before.
           const fragment = fragments.get(selection.name.value);
-          if (fragment !== undefined) {
-            walk(fragment, level);
+          if (fragment === undefined) {
+            continue;
           }
-        } else if (selection.name.value === '__schema' || selection.name.value === '__type') {
-          if (!isIntrospectionOn) {
+          const key = `${selection.name.value}:${String(isSchemaPart)}`;
+          let size = measured.get(key);
+          if (size === undefined) {
+            const before = fields;
+            const depth = walk(fragment, level, isSchemaPart) - (level - 1);
+            size = { fields: fields - before, depth };
+            measured.set(key, size);
+          } else {
+            count(size.fields);
+            reach(level - 1 + size.depth);
+          }
+          deepest = Math.max(deepest, level - 1 + size.depth);
+        } else {
+          const name = selection.name.value;
+          const isSchema = isSchemaPart || name === '__schema' || name === '__type';
+          if (!isSchemaPart && isSchema && !isIntrospectionOn) {
             throw new IntrospectionOffError();
           }
-        } else {
-          fields++;
-          depth = Math.max(depth, level);
+          count(1);
+          if (!isSchema) {
+            reach(level);
+            deepest = Math.max(deepest, level);
+          }
           if (selection.selectionSet !== undefined) {
-            walk(selection.selectionSet, level + 1);
+            const below = walk(selection.selectionSet, level + 1, isSchema);
+            if (!isSchema) {
+              deepest = Math.max(deepest, below);
+            }
           }
         }
       }
+      return deepest;
     };
-    walk(operation.selectionSet, 1);
-    if (depth > maxDepth) {
-      throw new QueryTooDeepError({ depth, maxDepth });
-    }
-    if (fields > maxFields) {
-      throw new QueryTooLargeError({ fields, maxFields });
-    }
+    walk(operation.selectionSet, 1, false);
   }
 
   /** The app's middleware of the `graphql` context, without its security middleware when public. */
@@ -581,6 +626,20 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         }
         return result.body;
       });
+  }
+
+  /**
+   * A field resolver of a field the caller may not see (`@CanView`, `@DenyView` on the field of the
+   * parent's DTO): it never runs for such a caller and the field is `null`, as the output pipeline
+   * leaves the same field out of the parent (`docs/design.md`, "Schema" 5).
+   */
+  private _guarded(
+    parent: AnyClass,
+    field: string,
+    resolve: GraphQLFieldResolver<unknown, unknown>,
+  ): GraphQLFieldResolver<unknown, unknown> {
+    return (source, args, context, info) =>
+      fieldGuard.viewerOf(parent)(field) ? resolve(source, args, context, info) : null;
   }
 
   /** The field a resolver call resolves, with its type: `Query.orders`, `Order.customer`. */

@@ -4,12 +4,12 @@ import {
   CALL_REQUEST,
   config,
   Container,
+  envSource,
   Field,
   Input,
   Output,
   provider,
   setFqn,
-  type ConfigSource,
   type HandlerContext,
 } from '@leyyo/core';
 import { graphqlEngine, GraphqlQuery, GraphqlResolver, GraphqlSubscription } from '@leyyo/graphql';
@@ -38,6 +38,13 @@ class TickResolver {
   @Output('text')
   whoami(_input: unknown, ctx: HandlerContext): string {
     return ctx.get(CALL_REQUEST).headers['authorization'] ?? 'nobody';
+  }
+
+  @GraphqlQuery()
+  @Output('text')
+  passed(_input: unknown, ctx: HandlerContext): string {
+    const { headers } = ctx.get(CALL_REQUEST);
+    return JSON.stringify([headers['cookie'], headers['x-forwarded-for'], headers['host']]);
   }
 
   @GraphqlQuery()
@@ -72,18 +79,25 @@ class TickResolver {
 }
 
 let url = '';
+let openUrl = '';
+let port = 0;
 let endpoint: GraphqlWsEndpoint;
+let openEndpoint: GraphqlWsEndpoint;
 const APP = 'https://app.test';
 
 /** A client of graphql-transport-ws, with the payload of its connection_init. */
-const clientOf = (params: Record<string, unknown> = {}, origin?: string): Client =>
+const clientOf = (
+  params: Record<string, unknown> = {},
+  headers: Record<string, string> = {},
+  to = url,
+): Client =>
   createClient({
-    url,
+    url: to,
     connectionParams: params,
     retryAttempts: 0,
     webSocketImpl: class extends WebSocket {
       constructor(address: string, protocols?: string | string[]) {
-        super(address, protocols, origin === undefined ? {} : { headers: { origin } });
+        super(address, protocols, { headers });
       }
     },
   });
@@ -97,8 +111,7 @@ async function all<T>(items: AsyncIterable<T>): Promise<T[]> {
 }
 
 beforeAll(async () => {
-  const empty: ConfigSource = { name: 'empty', keys: () => [], get: () => undefined };
-  config.load({ sources: [empty] });
+  config.load({ sources: [envSource({ env: {} })] });
   const http = NodeHttpProvider.create()
     .http({ port: 0, host: '127.0.0.1', contextPath: 'ticks' })
     .attach();
@@ -110,13 +123,24 @@ beforeAll(async () => {
     }),
     { allowedOrigins: [APP] },
   );
+  // Without allowedOrigins, and one operation at a time.
+  openEndpoint = graphqlWs.mount(
+    graphqlEngine.create({
+      resolvers: [TickResolver],
+      container: new Container({ classes: [TickResolver] }),
+    }),
+    { path: '/open', maxOperations: 1 },
+  );
   const address = await http.listen();
+  port = address.port;
   url = `ws://127.0.0.1:${String(address.port)}${endpoint.path}`;
+  openUrl = `ws://127.0.0.1:${String(address.port)}${openEndpoint.path}`;
 });
 
 afterAll(async () => {
   config.$testReset();
   await endpoint.close();
+  await openEndpoint.close();
   await httpServer.close();
   httpServer.$testReset();
   provider.$testClear('http-server');
@@ -156,10 +180,10 @@ describe('[2.1] subscriptions over WebSocket', () => {
   });
 
   it('[2.1.4] browsers of other origins are refused; mounting needs an HTTP server', async () => {
-    const client = clientOf({}, 'https://evil.test');
+    const client = clientOf({}, { origin: 'https://evil.test' });
     await expect(all(client.iterate({ query: '{ whoami }' }))).rejects.toBeDefined();
     await client.dispose();
-    const allowed = clientOf({}, APP);
+    const allowed = clientOf({}, { origin: APP });
     expect(await all(allowed.iterate({ query: '{ whoami }' }))).toHaveLength(1);
     await allowed.dispose();
     provider.$testClear('http-server');
@@ -180,6 +204,50 @@ describe('[2.2] answers in parts', () => {
     expect(payloads.length).toBeGreaterThan(1);
     expect(payloads[0]).toMatchObject({ data: { whoami: 'nobody' } });
     expect(JSON.stringify(payloads.slice(1))).toContain('"later":"late"');
+    await client.dispose();
+  });
+});
+
+describe('[2.3] guards of the connection', () => {
+  it('[2.3.1] connection_init sets only the credential headers the upgrade request lacks', async () => {
+    const client = clientOf(
+      {
+        Authorization: 'Bearer init',
+        cookie: 'session=x',
+        'X-Forwarded-For': '6.6.6.6',
+        host: 'x',
+      },
+      { authorization: 'Bearer upgrade' },
+    );
+    expect(await all(client.iterate({ query: '{ whoami passed }' }))).toEqual([
+      {
+        data: {
+          whoami: 'Bearer upgrade',
+          passed: JSON.stringify([undefined, undefined, `127.0.0.1:${String(port)}`]),
+        },
+      },
+    ]);
+    await client.dispose();
+  });
+
+  it('[2.3.2] without allowedOrigins only a browser of the same origin connects', async () => {
+    const other = clientOf({}, { origin: 'https://evil.test' }, openUrl);
+    await expect(all(other.iterate({ query: '{ whoami }' }))).rejects.toBeDefined();
+    await other.dispose();
+    const same = clientOf({}, { origin: `http://127.0.0.1:${String(port)}` }, openUrl);
+    expect(await all(same.iterate({ query: '{ whoami }' }))).toHaveLength(1);
+    await same.dispose();
+  });
+
+  it('[2.3.3] a connection runs at most maxOperations operations at once', async () => {
+    const client = clientOf({}, {}, openUrl);
+    const running = client.iterate({ query: 'subscription { forever { n } }' });
+    await running.next();
+    await expect(all(client.iterate({ query: '{ whoami }' }))).rejects.toBeDefined();
+    await running.return?.();
+    await expect
+      .poll(async () => (await all(client.iterate({ query: '{ whoami }' }))).length)
+      .toBe(1);
     await client.dispose();
   });
 });

@@ -8,8 +8,14 @@ export class GraphqlConfig {
   /** The most fields of one operation, aliases and fragments counted (`GRAPHQL_MAX_FIELDS`). */
   @Field('integer') maxFields = 500;
   /**
-   * Whether clients may ask for the schema (`__schema`, `__type`; `GRAPHQL_INTROSPECTION`); off
-   * in production (`DEPLOY_ENV`), on elsewhere, when left out.
+   * The most tokens of an operation's text (`GRAPHQL_MAX_TOKENS`); a longer one is refused before
+   * it is parsed through.
+   */
+  @Field('integer') maxTokens = 10_000;
+  /**
+   * Whether clients may ask for the schema (`__schema`, `__type`; `GRAPHQL_INTROSPECTION`). When
+   * left out, on only on a developer machine (`IS_LOCAL`) or in `development` (`DEPLOY_ENV`), off
+   * everywhere else.
    */
   @Field('boolean | undefined') introspection: boolean | undefined;
 }

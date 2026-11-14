@@ -26,8 +26,8 @@
 # @leyyo/graphql
 
 GraphQL for the Leyyo platform: resolvers on the DI of `@leyyo/core`, the schema built from their
-DTOs, and their validators, pipes and middleware in the `graphql` context. Work in progress; the
-plan is in the repository's `docs/todo.md`.
+DTOs, and their validators, pipes and middleware in the `graphql` context. What is still to build
+is in the repository's `docs/todo.md`.
 
 ```bash
 npm install @leyyo/core @leyyo/graphql
@@ -118,13 +118,35 @@ customer(_input: unknown, ctx: HandlerContext): Promise<CustomerDto[]> {
 Called once for every order of the operation, not once per order; one result per parent, in
 their order.
 
+## Field rules
+
+With a security package installed (`securityHooks.install()` of `@leyyo/security`), the field rules
+of a DTO (`@CanView`, `@DenyView`) work as in HTTP: a field the caller may not see is `null`, with
+no error, and nullable in the schema. A `@GraphqlField` named like such a field never runs for that
+caller; its field is `null` too.
+
+```ts
+class EmployeeDto {
+  @Field('text') name!: string;
+  @CanView({ role: ['hr'] }) @Field('integer | undefined') bonus?: number;
+}
+
+@GraphqlResolver(EmployeeDto)
+class EmployeeResolver {
+  @GraphqlField()
+  @Output('integer')
+  bonus(_input: unknown, ctx: HandlerContext): number { ... } // runs only for the role hr
+}
+```
+
 ## Limits
 
-| Env                     | Default           |                             |
-| ----------------------- | ----------------- | --------------------------- |
-| `GRAPHQL_MAX_DEPTH`     | `10`              | deepest nesting of fields   |
-| `GRAPHQL_MAX_FIELDS`    | `500`             | most fields of an operation |
-| `GRAPHQL_INTROSPECTION` | off in production | `__schema` and `__type`     |
+| Env                     | Default                                             |                             |
+| ----------------------- | --------------------------------------------------- | --------------------------- |
+| `GRAPHQL_MAX_DEPTH`     | `10`                                                | deepest nesting of fields   |
+| `GRAPHQL_MAX_FIELDS`    | `500`                                               | most fields of an operation |
+| `GRAPHQL_MAX_TOKENS`    | `10000`                                             | most tokens of its text     |
+| `GRAPHQL_INTROSPECTION` | on only with `IS_LOCAL` or `DEPLOY_ENV=development` | `__schema` and `__type`     |
 
 An operation beyond them is refused before anything runs (`QueryTooDeepError`,
 `QueryTooLargeError`, `IntrospectionOffError`).
@@ -141,5 +163,7 @@ graphqlEnum.from('in-progress', '2fa'); // ['IN_PROGRESS', '_2FA']
 graphqlEnum.to(OrderStatusItems, 'IN_PROGRESS'); // ['in-progress']
 ```
 
-A value that is not kebab-case is a `DeveloperError` (`leyyo.graphql.enum.invalid-value`); a name
+Uppercase ISO 3166-1 alpha-2 country codes, which the leyyo literal rule allows, are names already
+and are published as they are (`'TR'` → `TR`). Any other value that is not kebab-case is a
+`DeveloperError` (`leyyo.graphql.enum.invalid-value`); a name
 of no value is an `UnknownEnumNameError` (400).

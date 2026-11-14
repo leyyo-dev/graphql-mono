@@ -43,6 +43,14 @@ describe('[2.1] from', () => {
   it('[2.1.5] answers an empty list for no values', () => {
     expect(graphqlEnum.from()).toEqual([]);
   });
+
+  it('[2.1.6] keeps uppercase country codes as they are; other uppercase values are refused', () => {
+    expect(graphqlEnum.from('TR', 'US')).toEqual(['TR', 'US']);
+    expect(graphqlEnum.to(['TR', 'US'] as const, 'US', 'TR')).toEqual(['US', 'TR']);
+    for (const value of ['TUR', 'T', 'Tr', 'IN-PROGRESS']) {
+      expect(() => graphqlEnum.from(value), value).toThrow(DeveloperError);
+    }
+  });
 });
 
 describe('[2.2] to', () => {

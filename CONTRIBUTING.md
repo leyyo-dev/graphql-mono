@@ -11,6 +11,7 @@ needs it.
 | ----------------- | --------------------- | -------------------------------------------------------------------- |
 | `workspaces/base` | `@leyyo/graphql`      | resolvers, the schema builder, running them in the `graphql` context |
 | `workspaces/http` | `@leyyo/graphql-http` | the `/graphql` endpoint on the `http-server` of `@leyyo/server`      |
+| `workspaces/ws`   | `@leyyo/graphql-ws`   | subscriptions over WebSocket (graphql-transport-ws) on the same port |
 
 ## Dependencies
 

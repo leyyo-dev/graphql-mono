@@ -16,6 +16,7 @@ import {
   Output,
   setFqn,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { HttpList, PageQuery } from '@leyyo/common-http';
 import { Deprecated, Description } from '@leyyo/doc';
 import { printSchema } from 'graphql';
@@ -467,12 +468,7 @@ describe('[5.3] mistakes', () => {
       }
     }
 
-    let error: unknown;
-    try {
-      schemaBuilder.build([MutationOnlyResolver]);
-    } catch (e) {
-      error = e;
-    }
+    const error = testTool.errorOf(() => schemaBuilder.build([MutationOnlyResolver]));
     expect(error).toBeInstanceOf(DeveloperError);
     expect((error as DeveloperError).code).toBe('leyyo.graphql.no-query');
   });

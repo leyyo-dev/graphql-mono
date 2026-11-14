@@ -38,8 +38,8 @@ import {
   tracing,
   type CallTracer,
   type TraceSpan,
-  envSource,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { HttpList, PageQuery } from '@leyyo/common-http';
 import { CanView, DenyView, fieldAccess } from '@leyyo/security';
 import { printSchema } from 'graphql';
@@ -226,21 +226,21 @@ class TaskResolver {
   @GraphqlQuery()
   @Output('string')
   async slowA(): Promise<string> {
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await testTool.settle(10);
     return graphqlCall.field ?? '';
   }
 
   @GraphqlQuery()
   @Output('string')
   async slowB(): Promise<string> {
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await testTool.settle(5);
     return graphqlCall.field ?? '';
   }
 
   @GraphqlQuery()
   @Output('string')
   async slow(): Promise<string> {
-    await new Promise((resolve) => setTimeout(resolve, 80));
+    await testTool.settle(80);
     return 'late';
   }
 
@@ -319,7 +319,7 @@ function runtime(...middleware: ('identify' | 'guard' | 'input')[]): GraphqlRunt
 }
 
 function load(values: Record<string, string>): void {
-  config.load({ sources: [envSource({ env: { ...values } })] });
+  config.load({ sources: [testTool.source({ ...values })] });
 }
 
 // Operations read GraphqlConfig, which the lifecycle loads in a service.
@@ -486,12 +486,7 @@ describe('[6.1] operations', () => {
 
 describe('[6.2] mistakes', () => {
   it('[6.2.1] refuses an app check of the input stage', () => {
-    let error: unknown;
-    try {
-      runtime('input');
-    } catch (e) {
-      error = e;
-    }
+    const error = testTool.errorOf(() => runtime('input'));
     expect(error).toBeInstanceOf(DeveloperError);
     expect((error as DeveloperError).code).toBe('leyyo.graphql.app-input-check');
   });
@@ -845,7 +840,7 @@ class TickResolver {
   @GraphqlQuery()
   @Output('text')
   async slow(): Promise<string> {
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await testTool.settle(10);
     return 'late';
   }
 

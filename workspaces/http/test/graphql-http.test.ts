@@ -13,17 +13,15 @@ import {
   errorTexts,
   Field,
   Input,
-  Lifecycle,
   MapErrorTextSource,
   NotFoundError,
   Output,
   PipelineSettings,
   provider,
-  Registry,
   setFqn,
   type HandlerContext,
-  envSource,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   graphqlEngine,
   GraphqlMutation,
@@ -69,7 +67,7 @@ class NoteResolver {
   @GraphqlQuery()
   @Output('string')
   async later(): Promise<string> {
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await testTool.settle(5);
     return 'late';
   }
 
@@ -117,7 +115,7 @@ const bodyOf = (reply: HttpReply): unknown => JSON.parse(reply.body as string);
 
 // Operations read GraphqlConfig, which the lifecycle loads in a service.
 beforeEach(() => {
-  config.load({ sources: [envSource({ env: {} })] });
+  config.load({ sources: [testTool.source()] });
 });
 
 afterEach(() => {
@@ -235,12 +233,7 @@ describe('[2.1] endpoint', () => {
 
 describe('[2.2] mistakes', () => {
   it('[2.2.1] refuses to mount without an HTTP server', () => {
-    let error: unknown;
-    try {
-      graphqlHttp.mount(runtime());
-    } catch (e) {
-      error = e;
-    }
+    const error = testTool.errorOf(() => graphqlHttp.mount(runtime()));
     expect(error).toBeInstanceOf(DeveloperError);
     expect((error as DeveloperError).code).toBe('leyyo.graphql.no-server');
   });
@@ -249,10 +242,7 @@ describe('[2.2] mistakes', () => {
 describe('[2.3] lifecycle', () => {
   it('[2.3.1] mounts every resolver at /graphql before the server starts', async () => {
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
-    const lifecycle = new Lifecycle({
-      container: new Container({ classes: [HttpServerHost, GraphqlHttpHost] }),
-      registry: new Registry(),
-    });
+    const lifecycle = testTool.lifecycle([HttpServerHost, GraphqlHttpHost]);
     await lifecycle.start();
     const reply = await memory.inject({
       method: 'POST',
@@ -264,12 +254,9 @@ describe('[2.3] lifecycle', () => {
   });
 
   it('[2.3.2] needs an HTTP server when there are resolvers', () => {
-    let error: unknown;
-    try {
+    const error = testTool.errorOf(() => {
       new GraphqlHttpHost().serve();
-    } catch (e) {
-      error = e;
-    }
+    });
     expect((error as DeveloperError).code).toBe('leyyo.graphql.no-server');
   });
 });

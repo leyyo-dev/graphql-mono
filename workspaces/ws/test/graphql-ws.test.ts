@@ -4,7 +4,6 @@ import {
   CALL_REQUEST,
   config,
   Container,
-  envSource,
   Field,
   Input,
   Output,
@@ -12,6 +11,7 @@ import {
   setFqn,
   type HandlerContext,
 } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { graphqlEngine, GraphqlQuery, GraphqlResolver, GraphqlSubscription } from '@leyyo/graphql';
 import { graphqlWs, type GraphqlWsEndpoint } from '@leyyo/graphql-ws';
 import { httpServer } from '@leyyo/server';
@@ -50,7 +50,7 @@ class TickResolver {
   @GraphqlQuery()
   @Output('text')
   async later(): Promise<string> {
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await testTool.settle(5);
     return 'late';
   }
 
@@ -59,7 +59,7 @@ class TickResolver {
   @Output(TickDto)
   async *ticks(input: TickInput): AsyncIterable<TickDto> {
     for (let n = 1; n <= input.count; n++) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await testTool.settle(5);
       yield Object.assign(new TickDto(), { n });
     }
   }
@@ -69,7 +69,7 @@ class TickResolver {
   async *forever(): AsyncIterable<TickDto> {
     try {
       for (let n = 1; ; n++) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await testTool.settle(5);
         yield Object.assign(new TickDto(), { n });
       }
     } finally {
@@ -111,7 +111,7 @@ async function all<T>(items: AsyncIterable<T>): Promise<T[]> {
 }
 
 beforeAll(async () => {
-  config.load({ sources: [envSource({ env: {} })] });
+  config.load({ sources: [testTool.source()] });
   const http = NodeHttpProvider.create()
     .http({ port: 0, host: '127.0.0.1', contextPath: 'ticks' })
     .attach();
@@ -187,12 +187,9 @@ describe('[2.1] subscriptions over WebSocket', () => {
     expect(await all(allowed.iterate({ query: '{ whoami }' }))).toHaveLength(1);
     await allowed.dispose();
     provider.$testClear('http-server');
-    let error: unknown;
-    try {
-      graphqlWs.mount(graphqlEngine.create({ resolvers: [TickResolver] }));
-    } catch (e) {
-      error = e;
-    }
+    const error = testTool.errorOf(() =>
+      graphqlWs.mount(graphqlEngine.create({ resolvers: [TickResolver] })),
+    );
     expect((error as DeveloperError).code).toBe('leyyo.graphql.no-server');
   });
 });

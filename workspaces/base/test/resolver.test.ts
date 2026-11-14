@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DeveloperError, formatType, Input, Output, stereotypes, type AnyClass } from '@leyyo/core';
+import type { DeveloperError } from '@leyyo/core';
+import { formatType, Input, Output, stereotypes, type AnyClass } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   GraphqlField,
   GraphqlMutation,
@@ -11,17 +13,6 @@ import {
 
 class Order {
   readonly id: string = '';
-}
-
-/** The developer error a piece of code throws, if any. */
-function errorOf(fn: () => unknown): DeveloperError | undefined {
-  try {
-    fn();
-    return undefined;
-  } catch (e) {
-    expect(e).toBeInstanceOf(DeveloperError);
-    return e as DeveloperError;
-  }
 }
 
 describe('[4.1] resolver methods', () => {
@@ -152,7 +143,7 @@ describe('[4.1] resolver methods', () => {
 describe('[4.2] mistakes', () => {
   it('[4.2.1] refuses a name that is not a GraphQL name', () => {
     for (const name of ['order-list', '1st', '__type', '']) {
-      const error = errorOf(() => {
+      const error = testTool.errorOf(() => {
         @GraphqlResolver()
         class BadNameResolver {
           @GraphqlQuery(name)
@@ -161,7 +152,7 @@ describe('[4.2] mistakes', () => {
           }
         }
         return resolversOf(BadNameResolver);
-      });
+      }) as DeveloperError | undefined;
       expect(error?.code, name).toBe('leyyo.graphql.invalid-name');
     }
   });
@@ -170,11 +161,11 @@ describe('[4.2] mistakes', () => {
     class Plain {
       readonly name: string = 'plain';
     }
-    expect(errorOf(() => resolversOf(Plain))?.code).toBe('leyyo.graphql.not-resolver');
+    expect(testTool.codeOf(() => resolversOf(Plain))).toBe('leyyo.graphql.not-resolver');
   });
 
   it('[4.2.3] refuses a method with two operation decorators', () => {
-    const error = errorOf(() => {
+    const error = testTool.errorOf(() => {
       @GraphqlResolver()
       class TwiceResolver {
         @GraphqlQuery()
@@ -184,7 +175,7 @@ describe('[4.2] mistakes', () => {
         }
       }
       return resolversOf(TwiceResolver);
-    });
+    }) as DeveloperError | undefined;
     // The three are aliases of one definition, so the core refuses the second one.
     expect(error?.code).toBe('leyyo.core.decorator.repeated');
   });
@@ -197,7 +188,7 @@ describe('[4.2] mistakes', () => {
         return 0;
       }
     }
-    const error = errorOf(() => resolversOf(NoTypeResolver));
+    const error = testTool.errorOf(() => resolversOf(NoTypeResolver)) as DeveloperError | undefined;
     expect(error?.code).toBe('leyyo.graphql.field-without-type');
     expect(error?.params['member']).toBe('total');
   });
@@ -215,17 +206,18 @@ describe('[4.2] mistakes', () => {
         return undefined;
       }
     }
-    const error = errorOf(() => resolversOf(RepeatedResolver));
+    const error = testTool.errorOf(() => resolversOf(RepeatedResolver)) as
+      DeveloperError | undefined;
     expect(error?.code).toBe('leyyo.graphql.name-repeated');
     expect(error?.params['name']).toBe('orders');
   });
 
   it('[4.2.6] refuses a resolver type that is not a class', () => {
-    const error = errorOf(() => {
+    const error = testTool.errorOf(() => {
       @GraphqlResolver('Order' as unknown as AnyClass)
       class StringTypeResolver {}
       return StringTypeResolver;
-    });
+    }) as DeveloperError | undefined;
     expect(error?.code).toBe('leyyo.graphql.invalid-resolver-type');
   });
 
@@ -238,6 +230,6 @@ describe('[4.2] mistakes', () => {
         return '';
       }
     }
-    expect(errorOf(() => resolversOf(BadBatchResolver))?.code).toBe('leyyo.graphql.batch-output');
+    expect(testTool.codeOf(() => resolversOf(BadBatchResolver))).toBe('leyyo.graphql.batch-output');
   });
 });

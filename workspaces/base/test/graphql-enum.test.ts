@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DeveloperError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { graphqlEnum, UnknownEnumNameError } from '@leyyo/graphql';
 
 // samet-define:literal
@@ -26,14 +27,7 @@ describe('[2.1] from', () => {
 
   it('[2.1.4] refuses a value that is not kebab-case nor uppercase or snake', () => {
     for (const value of ['', 'In-progress', '-x', 'x-', 'a--b', 'a.b']) {
-      const error = (() => {
-        try {
-          graphqlEnum.from(value);
-          return undefined;
-        } catch (e) {
-          return e;
-        }
-      })();
+      const error = testTool.errorOf(() => graphqlEnum.from(value));
       expect(error, value).toBeInstanceOf(DeveloperError);
       expect((error as DeveloperError).code, value).toBe('leyyo.graphql.enum.invalid-value');
       expect((error as DeveloperError).params['value'], value).toBe(value);
@@ -78,14 +72,7 @@ describe('[2.1] from', () => {
       '_x',
       'x_',
     ]) {
-      const error = (() => {
-        try {
-          graphqlEnum.from(value);
-          return undefined;
-        } catch (e) {
-          return e;
-        }
-      })();
+      const error = testTool.errorOf(() => graphqlEnum.from(value));
       expect(error, value).toBeInstanceOf(DeveloperError);
       expect((error as DeveloperError).code, value).toBe('leyyo.graphql.enum.invalid-value');
     }
@@ -97,14 +84,7 @@ describe('[2.1] from', () => {
       ['set-null', 'SET NULL'],
       ['up', 'UP'],
     ]) {
-      const error = (() => {
-        try {
-          graphqlEnum.from(...values);
-          return undefined;
-        } catch (e) {
-          return e;
-        }
-      })();
+      const error = testTool.errorOf(() => graphqlEnum.from(...values));
       expect(error, values.join()).toBeInstanceOf(DeveloperError);
       expect((error as DeveloperError).code).toBe('leyyo.graphql.enum.name-clash');
     }
@@ -128,14 +108,9 @@ describe('[2.2] to', () => {
     for (const name of ['UNKNOWN', 'in-progress', 'In_Progress', '2FA']) {
       expect(() => graphqlEnum.to(SampleItems, name), name).toThrow(UnknownEnumNameError);
     }
-    const error = (() => {
-      try {
-        graphqlEnum.to(SampleItems, 'UNKNOWN');
-        return undefined;
-      } catch (e) {
-        return e;
-      }
-    })() as UnknownEnumNameError;
+    const error = testTool.errorOf(() =>
+      graphqlEnum.to(SampleItems, 'UNKNOWN'),
+    ) as UnknownEnumNameError;
     expect(error.params['name']).toBe('UNKNOWN');
     expect(error.params['$status']).toBe(400);
   });

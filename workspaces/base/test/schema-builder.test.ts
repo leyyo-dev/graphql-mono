@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   fieldGuard,
   defineLiteral,
@@ -16,7 +17,7 @@ import {
   Output,
   setFqn,
 } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { HttpList, PageQuery } from '@leyyo/common-http';
 import { Deprecated, Description } from '@leyyo/doc';
 import { printSchema } from 'graphql';
@@ -104,13 +105,14 @@ const sdl = printSchema(schemaBuilder.build([OrderResolver]));
 /** The block of one type in the SDL, e.g. `type Order { ... }`. */
 function block(head: string): string {
   const start = sdl.indexOf(`${head} {`);
-  expect(start, head).toBeGreaterThanOrEqual(0);
+  assert.ok(start >= 0, head);
   return sdl.slice(start, sdl.indexOf('}', start) + 1);
 }
 
 describe('[5.1] schema', () => {
-  it('[5.1.1] makes Query and Mutation of the resolvers, arguments from the input fields', () => {
-    expect(block('type Query')).toBe(
+  test('[5.1.1] makes Query and Mutation of the resolvers, arguments from the input fields', () => {
+    assert.equal(
+      block('type Query'),
       [
         'type Query {',
         '  orders(status: OrderStatus, limit: Int!): [Order!]',
@@ -118,16 +120,16 @@ describe('[5.1] schema', () => {
         '}',
       ].join('\n'),
     );
-    expect(block('type Mutation')).toContain('saveOrder(order: OrderInput!): Order\n');
+    assert.ok(block('type Mutation').includes('saveOrder(order: OrderInput!): Order\n'));
   });
 
-  it('[5.1.2] names a DTO without Dto, as an input with Input', () => {
-    expect(block('type Order')).toContain('customer: Customer!');
-    expect(block('input OrderInput')).toContain('customer: CustomerInput!');
-    expect(block('input CustomerInput')).toContain('name: String!');
+  test('[5.1.2] names a DTO without Dto, as an input with Input', () => {
+    assert.ok(block('type Order').includes('customer: Customer!'));
+    assert.ok(block('input OrderInput').includes('customer: CustomerInput!'));
+    assert.ok(block('input CustomerInput').includes('name: String!'));
   });
 
-  it('[5.1.3] maps scalars, lists, nullability and records', () => {
+  test('[5.1.3] maps scalars, lists, nullability and records', () => {
     const order = block('type Order');
     for (const line of [
       'id: Int!',
@@ -137,31 +139,32 @@ describe('[5.1] schema', () => {
       'tags: [String!]!',
       'meta: JSON!',
     ]) {
-      expect(order).toContain(line);
+      assert.ok(order.includes(line));
     }
-    expect(sdl).toContain('scalar DateTime');
-    expect(sdl).toContain('scalar JSON');
+    assert.ok(sdl.includes('scalar DateTime'));
+    assert.ok(sdl.includes('scalar JSON'));
   });
 
-  it('[5.1.4] makes literals enums with GraphQL names', () => {
-    expect(block('enum OrderStatus')).toBe(
+  test('[5.1.4] makes literals enums with GraphQL names', () => {
+    assert.equal(
+      block('enum OrderStatus'),
       ['enum OrderStatus {', '  PENDING', '  IN_PROGRESS', '  _2FA', '}'].join('\n'),
     );
   });
 
-  it('[5.1.5] leaves @Exclude fields out of output types, keeps them in input types', () => {
-    expect(block('type Order')).not.toContain('secret');
-    expect(block('input OrderInput')).toContain('secret: String!');
+  test('[5.1.5] leaves @Exclude fields out of output types, keeps them in input types', () => {
+    assert.ok(!block('type Order').includes('secret'));
+    assert.ok(block('input OrderInput').includes('secret: String!'));
   });
 
-  it('[5.1.6] names a generic type after its arguments', () => {
-    expect(block('type OrderPage')).toContain('items: [Order!]!');
+  test('[5.1.6] names a generic type after its arguments', () => {
+    assert.ok(block('type OrderPage').includes('items: [Order!]!'));
   });
 
-  it('[5.1.7] adds field resolvers to the type of their resolver, nullable like every resolver field', () => {
-    expect(block('type Order')).toContain('isLate(input: String!): Boolean\n');
+  test('[5.1.7] adds field resolvers to the type of their resolver, nullable like every resolver field', () => {
+    assert.ok(block('type Order').includes('isLate(input: String!): Boolean\n'));
   });
-  it('[5.1.8] makes an id of text or integer the ID scalar', () => {
+  test('[5.1.8] makes an id of text or integer the ID scalar', () => {
     class KeyDto {
       @Field('text | integer') id!: string | number;
       @Field('string | integer | undefined') parentId?: string | number;
@@ -175,12 +178,14 @@ describe('[5.1] schema', () => {
       }
     }
 
-    expect(printSchema(schemaBuilder.build([KeyResolver]))).toContain(
-      'type Key {\n  id: ID!\n  parentId: ID\n}',
+    assert.ok(
+      printSchema(schemaBuilder.build([KeyResolver])).includes(
+        'type Key {\n  id: ID!\n  parentId: ID\n}',
+      ),
     );
   });
 
-  it('[5.1.9] publishes a literal of country codes with the codes as names, and the service starts', () => {
+  test('[5.1.9] publishes a literal of country codes with the codes as names, and the service starts', () => {
     // samet-define:literal
     const CountryItems = ['TR', 'US'] as const;
     defineLiteral(CountryItems, 'shop.Country');
@@ -196,12 +201,12 @@ describe('[5.1] schema', () => {
       }
     }
 
-    expect(printSchema(schemaBuilder.build([AddressResolver]))).toContain(
-      'enum Country {\n  TR\n  US\n}',
+    assert.ok(
+      printSchema(schemaBuilder.build([AddressResolver])).includes('enum Country {\n  TR\n  US\n}'),
     );
   });
 
-  it('[5.1.10] publishes values fixed outside the org with their own names, SET NULL as SET_NULL', () => {
+  test('[5.1.10] publishes values fixed outside the org with their own names, SET NULL as SET_NULL', () => {
     // samet-define:literal
     const OnDeleteItems = ['CASCADE', 'SET NULL', 'RESTRICT'] as const;
     defineLiteral(OnDeleteItems, 'shop.OnDelete');
@@ -217,14 +222,16 @@ describe('[5.1] schema', () => {
       }
     }
 
-    expect(printSchema(schemaBuilder.build([RelationResolver]))).toContain(
-      'enum OnDelete {\n  CASCADE\n  SET_NULL\n  RESTRICT\n}',
+    assert.ok(
+      printSchema(schemaBuilder.build([RelationResolver])).includes(
+        'enum OnDelete {\n  CASCADE\n  SET_NULL\n  RESTRICT\n}',
+      ),
     );
   });
 });
 
 describe('[5.2] names', () => {
-  it('[5.2.1] numbers a clashing name from 001 up, one counter per schema', () => {
+  test('[5.2.1] numbers a clashing name from 001 up, one counter per schema', () => {
     class ACustomerDto {
       @Field('string') a!: string;
     }
@@ -266,20 +273,22 @@ describe('[5.2] names', () => {
     }
 
     const text = printSchema(schemaBuilder.build([ClashResolver]));
-    expect(text).toContain(
-      [
-        'type Query {',
-        '  a: Customer',
-        '  b: Customer001',
-        '  c: Item',
-        '  d: Item002',
-        '  e: Item003',
-        '}',
-      ].join('\n'),
+    assert.ok(
+      text.includes(
+        [
+          'type Query {',
+          '  a: Customer',
+          '  b: Customer001',
+          '  c: Item',
+          '  d: Item002',
+          '  e: Item003',
+          '}',
+        ].join('\n'),
+      ),
     );
   });
 
-  it('[5.2.2] names a generic with an unnamed argument Generics001', () => {
+  test('[5.2.2] names a generic with an unnamed argument Generics001', () => {
     @GraphqlResolver()
     class GenericResolver {
       @GraphqlQuery()
@@ -290,11 +299,11 @@ describe('[5.2] names', () => {
     }
 
     const text = printSchema(schemaBuilder.build([GenericResolver]));
-    expect(text).toContain('mixed: Generics001\n');
-    expect(text).toContain('type Generics001 {\n  items: [JSON!]!');
+    assert.ok(text.includes('mixed: Generics001\n'));
+    assert.ok(text.includes('type Generics001 {\n  items: [JSON!]!'));
   });
 
-  it('[5.2.3] numbers a type that takes a reserved name', () => {
+  test('[5.2.3] numbers a type that takes a reserved name', () => {
     class QueryDto {
       @Field('string') q!: string;
     }
@@ -307,12 +316,12 @@ describe('[5.2] names', () => {
       }
     }
 
-    expect(printSchema(schemaBuilder.build([ReservedResolver]))).toContain('q: Query001\n');
+    assert.ok(printSchema(schemaBuilder.build([ReservedResolver])).includes('q: Query001\n'));
   });
 });
 
 describe('[5.4] views and field access', () => {
-  it('[5.4.1] makes fields the output pipeline may leave out nullable, the others not', () => {
+  test('[5.4.1] makes fields the output pipeline may leave out nullable, the others not', () => {
     const NoteView = defineView('schema_test.NoteView', 'admin');
     class NoteDto {
       @Field('string') title!: string;
@@ -335,14 +344,16 @@ describe('[5.4] views and field access', () => {
 
     const text = printSchema(schemaBuilder.build([NoteResolver]));
     fieldGuard.$testReset();
-    expect(text).toContain(
-      ['type Note {', '  title: String!', '  audit: String', '  salary: Int', '}'].join('\n'),
+    assert.ok(
+      text.includes(
+        ['type Note {', '  title: String!', '  audit: String', '  salary: Int', '}'].join('\n'),
+      ),
     );
   });
 });
 
 describe('[5.5] lists', () => {
-  it('[5.5.1] serves a paged list of common-http, its paging arguments with their defaults', () => {
+  test('[5.5.1] serves a paged list of common-http, its paging arguments with their defaults', () => {
     @GraphqlResolver()
     class ListResolver {
       @GraphqlQuery()
@@ -354,18 +365,20 @@ describe('[5.5] lists', () => {
     }
 
     const text = printSchema(schemaBuilder.build([ListResolver]));
-    expect(text).toContain('orderList(limit: Int! = 20, offset: Int! = 0): OrderHttpList');
-    expect(text).toContain(
-      ['type OrderHttpList {', '  items: [Order!]!', '  pagination: HttpPagination!', '}'].join(
-        '\n',
+    assert.ok(text.includes('orderList(limit: Int! = 20, offset: Int! = 0): OrderHttpList'));
+    assert.ok(
+      text.includes(
+        ['type OrderHttpList {', '  items: [Order!]!', '  pagination: HttpPagination!', '}'].join(
+          '\n',
+        ),
       ),
     );
-    expect(text).toContain('type HttpPagination {\n  limit: Int\n  offset: Int\n  total: Int');
+    assert.ok(text.includes('type HttpPagination {\n  limit: Int\n  offset: Int\n  total: Int'));
   });
 });
 
 describe('[5.6] rules and documents', () => {
-  it('[5.6.1] shows the rules, descriptions and deprecations of the JSON Schema', () => {
+  test('[5.6.1] shows the rules, descriptions and deprecations of the JSON Schema', () => {
     const Name = defineValidator({
       fqn: 'schema_test.Name',
       message: 'Must be a name',
@@ -406,21 +419,23 @@ describe('[5.6] rules and documents', () => {
 
     const schema = schemaBuilder.build([PersonResolver]);
     const text = printSchema(schema);
-    expect(text).toContain('  """The signed-in person"""\n  me: Person');
-    expect(text).toContain('  """Shown to others"""\n  name: String!');
-    expect(text).toContain('nick: String @deprecated');
-    expect(text).toContain(
-      '"""\n    Shown to others\n    \n    Length 3 to 50\n    """\n    name: String!',
+    assert.ok(text.includes('  """The signed-in person"""\n  me: Person'));
+    assert.ok(text.includes('  """Shown to others"""\n  name: String!'));
+    assert.ok(text.includes('nick: String @deprecated'));
+    assert.ok(
+      text.includes(
+        '"""\n    Shown to others\n    \n    Length 3 to 50\n    """\n    name: String!',
+      ),
     );
-    expect(text).toContain('"""Format email"""\n    email: String!');
-    expect(text).toContain('login: String @deprecated(reason: "Use email")');
+    assert.ok(text.includes('"""Format email"""\n    email: String!'));
+    assert.ok(text.includes('login: String @deprecated(reason: "Use email")'));
     const args = schema.getMutationType()?.getFields()['signUp']?.args ?? [];
-    expect(args.find((a) => a.name === 'name')?.extensions['jsonSchema']).toMatchObject({
+    testMatch.like(args.find((a) => a.name === 'name')?.extensions['jsonSchema'], {
       minLength: 3,
       maxLength: 50,
     });
   });
-  it('[5.6.2] gives a field the type a pipe sends, on the side of the pipe only', () => {
+  test('[5.6.2] gives a field the type a pipe sends, on the side of the pipe only', () => {
     const AsText = definePipe({
       fqn: 'schema_test.AsText',
       mode: 'response',
@@ -454,13 +469,13 @@ describe('[5.6] rules and documents', () => {
     }
 
     const text = printSchema(schemaBuilder.build([SettingsResolver]));
-    expect(text).toContain('type Settings {\n  values: String!\n  savedAt: DateTime!\n}');
-    expect(text).toContain('input SettingsInput {\n  values: JSON!\n  savedAt: DateTime!\n}');
+    assert.ok(text.includes('type Settings {\n  values: String!\n  savedAt: DateTime!\n}'));
+    assert.ok(text.includes('input SettingsInput {\n  values: JSON!\n  savedAt: DateTime!\n}'));
   });
 });
 
 describe('[5.3] mistakes', () => {
-  it('[5.3.1] refuses resolvers without a query', () => {
+  test('[5.3.1] refuses resolvers without a query', () => {
     @GraphqlResolver()
     class MutationOnlyResolver {
       @GraphqlMutation() run(): undefined {
@@ -469,7 +484,7 @@ describe('[5.3] mistakes', () => {
     }
 
     const error = testTool.errorOf(() => schemaBuilder.build([MutationOnlyResolver]));
-    expect(error).toBeInstanceOf(DeveloperError);
-    expect((error as DeveloperError).code).toBe('leyyo.graphql.no-query');
+    assert.ok(error instanceof DeveloperError);
+    assert.equal(error.code, 'leyyo.graphql.no-query');
   });
 });

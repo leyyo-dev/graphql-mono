@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   asl,
   CALL_REQUEST,
@@ -21,7 +22,7 @@ import {
   setFqn,
   type HandlerContext,
 } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   graphqlEngine,
   GraphqlMutation,
@@ -129,68 +130,68 @@ afterEach(() => {
 });
 
 describe('[2.1] endpoint', () => {
-  it('[2.1.1] answers a POST under the context path as graphql-response+json', async () => {
+  test('[2.1.1] answers a POST under the context path as graphql-response+json', async () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
       headers: { 'user-agent': 'test-agent' },
       body: { query: '{ hello }' },
     });
-    expect(reply.status).toBe(200);
-    expect(reply.contentType).toBe('application/graphql-response+json; charset=utf-8');
-    expect(bodyOf(reply)).toEqual({ data: { hello: 'hi' } });
-    expect(seenAgents.at(-1)).toBe('test-agent');
-    expect(seenInContext.at(-1)).toBe(false);
-    expect(seenCallAgents.at(-1)).toBe('test-agent');
+    assert.equal(reply.status, 200);
+    assert.equal(reply.contentType, 'application/graphql-response+json; charset=utf-8');
+    testMatch.same(bodyOf(reply), { data: { hello: 'hi' } });
+    assert.equal(seenAgents.at(-1), 'test-agent');
+    assert.equal(seenInContext.at(-1), false);
+    assert.equal(seenCallAgents.at(-1), 'test-agent');
   });
 
-  it('[2.1.2] runs a mutation with variables', async () => {
+  test('[2.1.2] runs a mutation with variables', async () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
       body: { query: 'mutation ($id: Int!) { removeNote(id: $id) }', variables: { id: 5 } },
     });
-    expect(bodyOf(reply)).toEqual({ data: { removeNote: 5 } });
+    testMatch.same(bodyOf(reply), { data: { removeNote: 5 } });
   });
 
-  it('[2.1.3] answers a GET query and refuses a GET mutation with 405', async () => {
+  test('[2.1.3] answers a GET query and refuses a GET mutation with 405', async () => {
     const memory = server();
     const query = await memory.inject({ method: 'GET', path: '/notes-api/graphql?query={hello}' });
-    expect(bodyOf(query)).toEqual({ data: { hello: 'hi' } });
+    testMatch.same(bodyOf(query), { data: { hello: 'hi' } });
     const mutation = await memory.inject({
       method: 'GET',
       path: '/notes-api/graphql',
       query: { query: 'mutation { removeNote(id: 1) }' },
     });
-    expect(mutation.status).toBe(405);
-    expect(mutation.headers['Allow']).toBe('POST');
+    assert.equal(mutation.status, 405);
+    assert.equal(mutation.headers['Allow'], 'POST');
   });
 
-  it('[2.1.4] answers 400 for a request without a query or with a broken one', async () => {
+  test('[2.1.4] answers 400 for a request without a query or with a broken one', async () => {
     const memory = server();
     const empty = await memory.inject({ method: 'POST', path: '/notes-api/graphql', body: {} });
-    expect(empty.status).toBe(400);
-    expect(bodyOf(empty)).toEqual({ errors: [{ message: 'The request needs a query' }] });
+    assert.equal(empty.status, 400);
+    testMatch.same(bodyOf(empty), { errors: [{ message: 'The request needs a query' }] });
     const broken = await memory.inject({
       method: 'POST',
       path: '/notes-api/graphql',
       body: { query: '{ nothing }' },
     });
-    expect(broken.status).toBe(400);
+    assert.equal(broken.status, 400);
   });
 
-  it('[2.1.5] answers 200 as application/json to a client that asks only for it', async () => {
+  test('[2.1.5] answers 200 as application/json to a client that asks only for it', async () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
       headers: { accept: 'application/json' },
       body: { query: '{ nothing }' },
     });
-    expect(reply.status).toBe(200);
-    expect(reply.contentType).toBe('application/json; charset=utf-8');
+    assert.equal(reply.status, 200);
+    assert.equal(reply.contentType, 'application/json; charset=utf-8');
   });
 
-  it('[2.1.6] takes the correlation id of the request and sends it back', async () => {
+  test('[2.1.6] takes the correlation id of the request and sends it back', async () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
@@ -200,9 +201,9 @@ describe('[2.1] endpoint', () => {
     const header = Object.entries(reply.headers).find(
       ([name]) => name.toLowerCase() === 'correlation-id',
     );
-    expect(header?.[1]).toBe('corr-42');
+    assert.equal(header?.[1], 'corr-42');
   });
-  it('[2.1.7] answers through httpServer.dispatch too, as the own bulk of the service calls it', async () => {
+  test('[2.1.7] answers through httpServer.dispatch too, as the own bulk of the service calls it', async () => {
     server();
     const reply = await httpServer.dispatch({
       method: 'POST',
@@ -212,10 +213,10 @@ describe('[2.1] endpoint', () => {
       body: { query: '{ hello }' },
       files: {},
     });
-    expect(bodyOf(reply)).toEqual({ data: { hello: 'hi' } });
+    testMatch.same(bodyOf(reply), { data: { hello: 'hi' } });
   });
 
-  it("[2.1.8] sends Content-Language with errors in the call's language", async () => {
+  test("[2.1.8] sends Content-Language with errors in the call's language", async () => {
     errorTexts.use(
       new MapErrorTextSource({ tr: { NotFoundError: '{{entity}} {{id}} bulunamadı' } }),
     );
@@ -226,21 +227,21 @@ describe('[2.1] endpoint', () => {
       path: '/notes-api/graphql',
       body: { query: '{ missing }' },
     });
-    expect(reply.headers['Content-Language']).toBe('tr');
-    expect(bodyOf(reply)).toMatchObject({ errors: [{ message: 'note 9 bulunamadı' }] });
+    assert.equal(reply.headers['Content-Language'], 'tr');
+    testMatch.like(bodyOf(reply), { errors: [{ message: 'note 9 bulunamadı' }] });
   });
 });
 
 describe('[2.2] mistakes', () => {
-  it('[2.2.1] refuses to mount without an HTTP server', () => {
+  test('[2.2.1] refuses to mount without an HTTP server', () => {
     const error = testTool.errorOf(() => graphqlHttp.mount(runtime()));
-    expect(error).toBeInstanceOf(DeveloperError);
-    expect((error as DeveloperError).code).toBe('leyyo.graphql.no-server');
+    assert.ok(error instanceof DeveloperError);
+    assert.equal(error.code, 'leyyo.graphql.no-server');
   });
 });
 
 describe('[2.3] lifecycle', () => {
-  it('[2.3.1] mounts every resolver at /graphql before the server starts', async () => {
+  test('[2.3.1] mounts every resolver at /graphql before the server starts', async () => {
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
     const lifecycle = testTool.lifecycle([HttpServerHost, GraphqlHttpHost]);
     await lifecycle.start();
@@ -249,20 +250,20 @@ describe('[2.3] lifecycle', () => {
       path: '/notes-api/graphql',
       body: { query: '{ hello }' },
     });
-    expect(bodyOf(reply)).toEqual({ data: { hello: 'hi' } });
+    testMatch.same(bodyOf(reply), { data: { hello: 'hi' } });
     await lifecycle.stop();
   });
 
-  it('[2.3.2] needs an HTTP server when there are resolvers', () => {
+  test('[2.3.2] needs an HTTP server when there are resolvers', () => {
     const error = testTool.errorOf(() => {
       new GraphqlHttpHost().serve();
     });
-    expect((error as DeveloperError).code).toBe('leyyo.graphql.no-server');
+    assert.equal((error as DeveloperError).code, 'leyyo.graphql.no-server');
   });
 });
 
 describe('[2.4] propagation', () => {
-  it('[2.4.1] the fields of the baggage header are set in the operation context', async () => {
+  test('[2.4.1] the fields of the baggage header are set in the operation context', async () => {
     // A trusted caller only (an internal service): isBaggageTrusted of the HTTP server.
     const memory = MemoryHttpProvider.create()
       .http({ contextPath: 'notes-api', isBaggageTrusted: true })
@@ -274,20 +275,20 @@ describe('[2.4] propagation', () => {
       headers: { baggage: 'http_test.Tenant.tenantId=%22t-4%22' },
       body: { query: '{ tenant }' },
     });
-    expect(bodyOf(reply)).toEqual({ data: { tenant: 't-4' } });
+    testMatch.same(bodyOf(reply), { data: { tenant: 't-4' } });
   });
 
-  it('[2.4.2] the baggage of an untrusted caller never reaches the operation, by default', async () => {
+  test('[2.4.2] the baggage of an untrusted caller never reaches the operation, by default', async () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
       headers: { baggage: 'http_test.Tenant.tenantId=%22t-4%22' },
       body: { query: '{ tenant }' },
     });
-    expect(bodyOf(reply)).toEqual({ data: { tenant: '' } });
+    testMatch.same(bodyOf(reply), { data: { tenant: '' } });
   });
 
-  it('[2.4.3] SERVER_IS_BAGGAGE_TRUSTED trusts the callers as for the routes of the server', async () => {
+  test('[2.4.3] SERVER_IS_BAGGAGE_TRUSTED trusts the callers as for the routes of the server', async () => {
     config.$testReset();
     config.load({ sources: [testTool.source({ SERVER_IS_BAGGAGE_TRUSTED: true })] });
     const reply = await server().inject({
@@ -296,12 +297,12 @@ describe('[2.4] propagation', () => {
       headers: { baggage: 'http_test.Tenant.tenantId=%22t-5%22' },
       body: { query: '{ tenant }' },
     });
-    expect(bodyOf(reply)).toEqual({ data: { tenant: 't-5' } });
+    testMatch.same(bodyOf(reply), { data: { tenant: 't-5' } });
   });
 });
 
 describe('[2.5] answers in parts', () => {
-  it('[2.5.1] a client that accepts multipart/mixed gets @defer in parts; another gets an error', async () => {
+  test('[2.5.1] a client that accepts multipart/mixed gets @defer in parts; another gets an error', async () => {
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
     graphqlHttp.mount(runtime());
     const query = '{ hello ... @defer { later } }';
@@ -311,18 +312,18 @@ describe('[2.5] answers in parts', () => {
       headers: { accept: 'multipart/mixed; deferSpec=20220824, application/json' },
       body: { query },
     });
-    expect(parts.status).toBe(200);
-    expect(parts.contentType).toContain('multipart/mixed');
+    assert.equal(parts.status, 200);
+    assert.ok(parts.contentType?.includes('multipart/mixed'));
     const text = String(parts.body);
-    expect(text).toContain('"hello":"hi"');
-    expect(text).toContain('"later":"late"');
-    expect(text.endsWith('\r\n-----\r\n')).toBe(true);
+    assert.ok(text.includes('"hello":"hi"'));
+    assert.ok(text.includes('"later":"late"'));
+    assert.equal(text.endsWith('\r\n-----\r\n'), true);
     const once = await memory.inject({
       method: 'POST',
       path: '/notes-api/graphql',
       body: { query },
     });
-    expect(JSON.stringify(once.body)).toContain('answers in parts');
+    assert.ok(JSON.stringify(once.body).includes('answers in parts'));
   });
 });
 
@@ -333,7 +334,7 @@ brazilDef.setCallback(() => {
 });
 
 describe('[2.6] locales', () => {
-  it('[2.6.1] Content-Language is the locale the language policy accepted', async () => {
+  test('[2.6.1] Content-Language is the locale the language policy accepted', async () => {
     errorTexts.use(
       new MapErrorTextSource({ pt: { NotFoundError: '{{entity}} {{id}} não encontrado' } }),
     );
@@ -342,20 +343,20 @@ describe('[2.6] locales', () => {
     const ask = (): Promise<HttpReply> =>
       memory.inject({ method: 'POST', path: '/notes-api/graphql', body: { query: '{ missing }' } });
     // The default policy of leyyo/core keeps the language only.
-    expect((await ask()).headers['Content-Language']).toBe('pt');
+    assert.equal((await ask()).headers['Content-Language'], 'pt');
     languagePolicy.use({
       accept: (tag) => new Intl.Locale(tag).toString(),
       negotiate: (header) => header,
       languageOf: (tag) => new Intl.Locale(tag).language,
     });
     const reply = await ask();
-    expect(reply.headers['Content-Language']).toBe('pt-BR');
-    expect(bodyOf(reply)).toMatchObject({ errors: [{ message: 'note 9 não encontrado' }] });
+    assert.equal(reply.headers['Content-Language'], 'pt-BR');
+    testMatch.like(bodyOf(reply), { errors: [{ message: 'note 9 não encontrado' }] });
   });
 });
 
 describe('[2.7] media type of a POST', () => {
-  it('[2.7.1] a form, multipart or text body is refused with 415 and never runs', async () => {
+  test('[2.7.1] a form, multipart or text body is refused with 415 and never runs', async () => {
     const memory = server();
     for (const contentType of [
       'application/x-www-form-urlencoded',
@@ -368,14 +369,14 @@ describe('[2.7] media type of a POST', () => {
         headers: { 'content-type': contentType },
         body: { query: 'mutation { removeNote(id: 3) }' },
       });
-      expect(reply.status).toBe(415);
-      expect(bodyOf(reply)).toEqual({
+      assert.equal(reply.status, 415);
+      testMatch.same(bodyOf(reply), {
         errors: [{ message: 'A POST sends its operation as application/json' }],
       });
     }
   });
 
-  it('[2.7.2] application/json with a charset is taken; no Content-Type needs a parsed body', async () => {
+  test('[2.7.2] application/json with a charset is taken; no Content-Type needs a parsed body', async () => {
     const memory = server();
     const json = await memory.inject({
       method: 'POST',
@@ -383,12 +384,12 @@ describe('[2.7] media type of a POST', () => {
       headers: { 'content-type': 'Application/JSON; charset=utf-8' },
       body: { query: '{ hello }' },
     });
-    expect(bodyOf(json)).toEqual({ data: { hello: 'hi' } });
+    testMatch.same(bodyOf(json), { data: { hello: 'hi' } });
     const raw = await memory.inject({
       method: 'POST',
       path: '/notes-api/graphql',
       body: '{"query":"{ hello }"}',
     });
-    expect(raw.status).toBe(415);
+    assert.equal(raw.status, 415);
   });
 });

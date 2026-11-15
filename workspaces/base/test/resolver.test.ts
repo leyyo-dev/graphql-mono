@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
 import { formatType, Input, Output, stereotypes, type AnyClass } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphqlField,
   GraphqlMutation,
@@ -16,7 +17,7 @@ class Order {
 }
 
 describe('[4.1] resolver methods', () => {
-  it('[4.1.1] lists queries and mutations in written order, named after the method by default', () => {
+  test('[4.1.1] lists queries and mutations in written order, named after the method by default', () => {
     @GraphqlResolver()
     class OrderResolver {
       @GraphqlQuery()
@@ -43,21 +44,27 @@ describe('[4.1] resolver methods', () => {
     }
 
     const endpoints = resolversOf(OrderResolver);
-    expect(endpoints.map((e) => [e.member, e.kind, e.name])).toEqual([
-      ['orders', 'query', 'orders'],
-      ['one', 'query', 'order'],
-      ['cancelOrder', 'mutation', 'cancelOrder'],
-    ]);
+    testMatch.same(
+      endpoints.map((e) => [e.member, e.kind, e.name]),
+      [
+        ['orders', 'query', 'orders'],
+        ['one', 'query', 'order'],
+        ['cancelOrder', 'mutation', 'cancelOrder'],
+      ],
+    );
     const [orders, one, cancel] = endpoints;
-    expect(orders?.input && formatType(orders.input)).toBe('string');
-    expect(orders?.output && formatType(orders.output)).toBe('string[]');
-    expect(one?.input).toBeUndefined();
-    expect(one?.output).toBeUndefined();
-    expect(cancel?.output && formatType(cancel.output)).toBe('boolean');
-    expect(endpoints.every((e) => e.parent === undefined)).toBe(true);
+    assert.equal(orders?.input && formatType(orders.input), 'string');
+    assert.equal(orders?.output && formatType(orders.output), 'string[]');
+    assert.equal(one?.input, undefined);
+    assert.equal(one?.output, undefined);
+    assert.equal(cancel?.output && formatType(cancel.output), 'boolean');
+    assert.equal(
+      endpoints.every((e) => e.parent === undefined),
+      true,
+    );
   });
 
-  it('[4.1.2] gives field resolvers the type of their resolver', () => {
+  test('[4.1.2] gives field resolvers the type of their resolver', () => {
     @GraphqlResolver(Order)
     class OrderFieldResolver {
       @GraphqlField()
@@ -77,18 +84,21 @@ describe('[4.1] resolver methods', () => {
     }
 
     const endpoints = resolversOf(OrderFieldResolver);
-    expect(endpoints.map((e) => [e.name, e.kind, e.parent])).toEqual([
-      ['total', 'field', Order],
-      ['customerName', 'field', Order],
-      ['latestOrder', 'query', undefined],
-    ]);
+    testMatch.same(
+      endpoints.map((e) => [e.name, e.kind, e.parent]),
+      [
+        ['total', 'field', Order],
+        ['customerName', 'field', Order],
+        ['latestOrder', 'query', undefined],
+      ],
+    );
   });
 
-  it('[4.1.3] defines the resolver stereotype', () => {
-    expect(stereotypes.has('resolver')).toBe(true);
+  test('[4.1.3] defines the resolver stereotype', () => {
+    assert.equal(stereotypes.has('resolver'), true);
   });
 
-  it('[4.1.4] lets a query and a mutation share a name', () => {
+  test('[4.1.4] lets a query and a mutation share a name', () => {
     @GraphqlResolver()
     class SharedResolver {
       @GraphqlQuery('order')
@@ -102,12 +112,12 @@ describe('[4.1] resolver methods', () => {
       }
     }
 
-    expect(resolversOf(SharedResolver).map((e) => `${e.kind}:${e.name}`)).toEqual([
-      'query:order',
-      'mutation:order',
-    ]);
+    testMatch.same(
+      resolversOf(SharedResolver).map((e) => `${e.kind}:${e.name}`),
+      ['query:order', 'mutation:order'],
+    );
   });
-  it('[4.1.5] lists every @GraphqlResolver class', () => {
+  test('[4.1.5] lists every @GraphqlResolver class', () => {
     @GraphqlResolver()
     class ListedResolver {
       @GraphqlQuery()
@@ -115,9 +125,9 @@ describe('[4.1] resolver methods', () => {
         return undefined;
       }
     }
-    expect(resolverClasses()).toContain(ListedResolver);
+    assert.ok(resolverClasses().includes(ListedResolver));
   });
-  it('[4.1.6] types a batch field by the item of its result list', () => {
+  test('[4.1.6] types a batch field by the item of its result list', () => {
     @GraphqlResolver(Order)
     class BatchResolver {
       @GraphqlField({ isBatch: true })
@@ -133,15 +143,15 @@ describe('[4.1] resolver methods', () => {
       }
     }
     const [label, size] = resolversOf(BatchResolver);
-    expect(label?.isBatch).toBe(true);
-    expect(label?.result && formatType(label.result)).toBe('string');
-    expect(size?.name).toBe('size');
-    expect(size?.isBatch).toBe(false);
+    assert.equal(label?.isBatch, true);
+    assert.equal(label.result && formatType(label.result), 'string');
+    assert.equal(size?.name, 'size');
+    assert.equal(size.isBatch, false);
   });
 });
 
 describe('[4.2] mistakes', () => {
-  it('[4.2.1] refuses a name that is not a GraphQL name', () => {
+  test('[4.2.1] refuses a name that is not a GraphQL name', () => {
     for (const name of ['order-list', '1st', '__type', '']) {
       const error = testTool.errorOf(() => {
         @GraphqlResolver()
@@ -153,18 +163,21 @@ describe('[4.2] mistakes', () => {
         }
         return resolversOf(BadNameResolver);
       }) as DeveloperError | undefined;
-      expect(error?.code, name).toBe('leyyo.graphql.invalid-name');
+      assert.equal(error?.code, 'leyyo.graphql.invalid-name', name);
     }
   });
 
-  it('[4.2.2] refuses a class without @GraphqlResolver', () => {
+  test('[4.2.2] refuses a class without @GraphqlResolver', () => {
     class Plain {
       readonly name: string = 'plain';
     }
-    expect(testTool.codeOf(() => resolversOf(Plain))).toBe('leyyo.graphql.not-resolver');
+    assert.equal(
+      testTool.codeOf(() => resolversOf(Plain)),
+      'leyyo.graphql.not-resolver',
+    );
   });
 
-  it('[4.2.3] refuses a method with two operation decorators', () => {
+  test('[4.2.3] refuses a method with two operation decorators', () => {
     const error = testTool.errorOf(() => {
       @GraphqlResolver()
       class TwiceResolver {
@@ -177,10 +190,10 @@ describe('[4.2] mistakes', () => {
       return resolversOf(TwiceResolver);
     }) as DeveloperError | undefined;
     // The three are aliases of one definition, so the core refuses the second one.
-    expect(error?.code).toBe('leyyo.core.decorator.repeated');
+    assert.equal(error?.code, 'leyyo.core.decorator.repeated');
   });
 
-  it('[4.2.4] refuses a field resolver in a resolver without a type', () => {
+  test('[4.2.4] refuses a field resolver in a resolver without a type', () => {
     @GraphqlResolver()
     class NoTypeResolver {
       @GraphqlField()
@@ -189,11 +202,11 @@ describe('[4.2] mistakes', () => {
       }
     }
     const error = testTool.errorOf(() => resolversOf(NoTypeResolver)) as DeveloperError | undefined;
-    expect(error?.code).toBe('leyyo.graphql.field-without-type');
-    expect(error?.params['member']).toBe('total');
+    assert.equal(error?.code, 'leyyo.graphql.field-without-type');
+    assert.equal(error.params['member'], 'total');
   });
 
-  it('[4.2.5] refuses two methods of the same field', () => {
+  test('[4.2.5] refuses two methods of the same field', () => {
     @GraphqlResolver()
     class RepeatedResolver {
       @GraphqlQuery('orders')
@@ -208,20 +221,20 @@ describe('[4.2] mistakes', () => {
     }
     const error = testTool.errorOf(() => resolversOf(RepeatedResolver)) as
       DeveloperError | undefined;
-    expect(error?.code).toBe('leyyo.graphql.name-repeated');
-    expect(error?.params['name']).toBe('orders');
+    assert.equal(error?.code, 'leyyo.graphql.name-repeated');
+    assert.equal(error.params['name'], 'orders');
   });
 
-  it('[4.2.6] refuses a resolver type that is not a class', () => {
+  test('[4.2.6] refuses a resolver type that is not a class', () => {
     const error = testTool.errorOf(() => {
       @GraphqlResolver('Order' as unknown as AnyClass)
       class StringTypeResolver {}
       return StringTypeResolver;
     }) as DeveloperError | undefined;
-    expect(error?.code).toBe('leyyo.graphql.invalid-resolver-type');
+    assert.equal(error?.code, 'leyyo.graphql.invalid-resolver-type');
   });
 
-  it('[4.2.7] refuses a batch field whose result is not a list', () => {
+  test('[4.2.7] refuses a batch field whose result is not a list', () => {
     @GraphqlResolver(Order)
     class BadBatchResolver {
       @GraphqlField({ isBatch: true })
@@ -230,6 +243,9 @@ describe('[4.2] mistakes', () => {
         return '';
       }
     }
-    expect(testTool.codeOf(() => resolversOf(BadBatchResolver))).toBe('leyyo.graphql.batch-output');
+    assert.equal(
+      testTool.codeOf(() => resolversOf(BadBatchResolver)),
+      'leyyo.graphql.batch-output',
+    );
   });
 });

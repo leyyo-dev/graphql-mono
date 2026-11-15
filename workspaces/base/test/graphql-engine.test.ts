@@ -140,6 +140,13 @@ setFqn(PrefixDto, 'engine_test.PrefixDto');
 
 let batchRuns = 0;
 
+/** A 4xx error whose answer cannot be made: its public form throws. */
+class UnanswerableError extends NotFoundError {
+  override toPublicJSON(): never {
+    throw new BaseError('no public form');
+  }
+}
+
 @GraphqlResolver(ProjectDto)
 class ProjectResolver {
   @GraphqlQuery()
@@ -185,6 +192,12 @@ class ProjectResolver {
   @Output('string[]')
   broken(): string[] {
     return ['only one'];
+  }
+
+  @GraphqlField({ isBatch: true })
+  @Output('string[]')
+  unanswerable(): string[] {
+    throw new UnanswerableError('cannot answer');
   }
 }
 
@@ -482,6 +495,15 @@ describe('[6.1] operations', () => {
       first: { items: [{ id: 1 }], pagination: { limit: 20, offset: 0, total: 9 } },
       next: { items: [{ id: 6 }] },
     });
+  });
+
+  test('[6.1.16] a batch whose answer cannot be made fails its calls; none waits, nothing is unhandled', async () => {
+    const result = await runtime().execute({ query: '{ projects { id unanswerable } }' });
+    testMatch.same(result.data, {
+      projects: [1, 2, 3].map((id) => ({ id, unanswerable: null })),
+    });
+    assert.equal(result.errors?.length, 3);
+    assert.equal(result.errors[0]?.message, 'Internal error');
   });
 });
 

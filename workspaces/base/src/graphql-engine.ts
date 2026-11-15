@@ -670,7 +670,9 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         byArgs.set(key, open);
         afterPass(() => {
           byArgs.delete(key);
-          void this._runBatch(plan, open);
+          this._runBatch(plan, open).catch((e: unknown) => {
+            this._failBatch(open, e);
+          });
         });
       }
       const waiting = batch;
@@ -682,10 +684,22 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   }
 
   /** Runs a batch in a fork of the operation's context that writes its field (`ctx.9.5`). */
-  private _runBatch(plan: HandlerPlan, batch: Batch): Promise<void> {
+  private async _runBatch(plan: HandlerPlan, batch: Batch): Promise<void> {
     return asl.fork(CONTEXT, () => {
       graphqlCall.set('field', batch.field);
       return this._runBatchIn(plan, batch);
+    });
+  }
+
+  /**
+   * A batch that failed outside its handler (its answer could not be made): every call of it gets
+   * an internal error, so none waits forever and nothing is left unhandled.
+   */
+  private _failBatch(batch: Batch, e: unknown): void {
+    logger.named(GraphqlRuntimeImpl).error('batch field failed', e, { context: CONTEXT });
+    const error = new GraphQLError('Internal error');
+    batch.waiters.forEach((w) => {
+      w.reject(error);
     });
   }
 

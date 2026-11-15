@@ -25,6 +25,7 @@ export interface GraphqlWsOptions {
    * The `Origin` values a browser may connect from. Without a list only a browser of the same
    * origin connects (its `Origin` names the host of the upgrade's `Host` header); a client without
    * `Origin` (not a browser) connects either way.
+   * @see RFC 6454
    */
   readonly allowedOrigins?: readonly string[];
   /**
@@ -56,6 +57,8 @@ export interface GraphqlWsEndpoint {
  * Serves a GraphQL runtime over WebSocket with the graphql-transport-ws protocol (npm
  * `graphql-ws`, which Apollo, urql and Relay speak): subscriptions, and queries and mutations
  * too, on the port of the HTTP server.
+ * @see GraphQL over WebSocket
+ * @see RFC 6455
  */
 export interface GraphqlWs {
   /**

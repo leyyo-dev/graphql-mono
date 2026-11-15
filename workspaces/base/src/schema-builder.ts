@@ -69,7 +69,10 @@ export interface SchemaBuilder {
 /** Which side a type describes: arguments are input types, results output types. */
 type Direction = 'input' | 'output';
 
-/** An ISO 8601 time in UTC: dates are sent as text and read as text; the input pipeline casts them. */
+/**
+ * An ISO 8601 time in UTC: dates are sent as text and read as text; the input pipeline casts them.
+ * @see ISO 8601
+ */
 const DATE_TIME = new GraphQLScalarType({
   name: 'DateTime',
   description: 'An ISO 8601 time in UTC, e.g. 2026-11-06T09:30:00.000Z',

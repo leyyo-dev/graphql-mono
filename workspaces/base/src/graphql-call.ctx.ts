@@ -2,7 +2,10 @@ import { defineAslRules } from '@leyyo/core';
 
 /** What the context knows about the running GraphQL operation and resolver. */
 export interface GraphqlCallFields {
-  /** `query`, `mutation` or `subscription` (OpenTelemetry `graphql.operation.type`). */
+  /**
+   * `query`, `mutation` or `subscription` (OpenTelemetry `graphql.operation.type`).
+   * @see OpenTelemetry Semantic Conventions
+   */
   readonly operationType: 'query' | 'mutation' | 'subscription';
   /** The name of the operation, when it has one (`graphql.operation.name`). */
   readonly operationName: string;

@@ -209,6 +209,32 @@ function toGraphqlError(result: HandlerResult & { readonly ok: false }): GraphQL
   });
 }
 
+/**
+ * The payloads of a subscription; an error its source throws after the first event becomes the
+ * last payload, `refuse(e)`, as the error of any operation is answered (a public error's text, a
+ * 5xx's hidden one), never the raw message the transport would send.
+ * @yields {GraphqlPayload} Each payload, and the error's one at the end.
+ */
+async function* endedOnError(
+  source: AsyncIterable<GraphqlPayload>,
+  refuse: (e: unknown) => ExecutionResult,
+): AsyncGenerator<GraphqlPayload> {
+  try {
+    yield* source;
+  } catch (e) {
+    yield refuse(e);
+  }
+}
+
+/** The error a resolver threw, out of the `GraphQLError`s GraphQL wraps around it. */
+function causeOf(e: unknown): unknown {
+  let error = e;
+  while (error instanceof GraphQLError && error.cause !== undefined) {
+    error = error.cause;
+  }
+  return error;
+}
+
 class GraphqlRuntimeImpl implements GraphqlRuntime {
   readonly schema: GraphQLSchema;
   private readonly _settings: PipelineSettings;
@@ -353,7 +379,15 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     };
     const run = async (): Promise<ExecutionResult | AsyncIterable<GraphqlPayload>> => {
       if (kind === 'subscription') {
-        return subscribe(args);
+        const subscribed = await subscribe(args);
+        if (!isAsyncIterable(subscribed)) {
+          return subscribed;
+        }
+        // Bound now: the transport reads the events later, outside the operation's context.
+        return endedOnError(
+          subscribed,
+          asl.bind((e: unknown) => this._refused(causeOf(e), ctx)),
+        );
       }
       // The schema has @defer and @stream, which the plain `execute` of graphql refuses.
       const result = await experimentalExecuteIncrementally(args);

@@ -59,6 +59,11 @@ drains.
   the events of a `@GraphqlSubscription` until its iterable ends or the client completes it
   (`return()` of the iterable). Queries and mutations run over it too; one with `@defer` or
   `@stream` sends its first result, then each later part, as `next` messages.
+- Errors are answered as over HTTP: a public error with its text and `extensions`, a 5xx only as
+  `Internal error` (`InternalError`, status 500), also when a subscription's source throws after
+  its first event (a last `next` with `errors`, then `complete`). A failing socket, message or
+  server is logged by the leyyo logger (never `console`), and the client's close reason is only
+  `Internal server error`, whatever `NODE_ENV` says.
 - The caller's request of every operation (`CALL_REQUEST` of `@leyyo/core`) is the upgrade
   request. The client's `connection_init` payload adds only the headers of `credentialHeaders`
   (`['authorization']` by default) that the upgrade request lacks, as text: a client sends its

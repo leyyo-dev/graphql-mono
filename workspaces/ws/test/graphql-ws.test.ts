@@ -9,6 +9,7 @@ import {
   defineAslRules,
   Field,
   Input,
+  Logger,
   Output,
   provider,
   setFqn,
@@ -76,6 +77,15 @@ class TickResolver {
       await testTool.settle(5);
       yield Object.assign(new TickDto(), { n });
     }
+  }
+
+  @GraphqlSubscription()
+  @Output(TickDto)
+  async *failing(): AsyncIterable<TickDto> {
+    await testTool.settle(5);
+    yield Object.assign(new TickDto(), { n: 1 });
+    // Stands in for a driver's error with a message that must not reach the client.
+    throw new TypeError('connection to db-7.internal:5432 refused');
   }
 
   @GraphqlSubscription()
@@ -320,6 +330,61 @@ describe('[2.3] guards of the connection', () => {
     } finally {
       config.$testReset();
       config.load({ sources: [testTool.source()] });
+    }
+  });
+});
+
+describe('[2.4] failures', () => {
+  test('[2.4.1] an error after the first event is answered as the HTTP path answers it: a 5xx without its message', async () => {
+    const client = clientOf();
+    const payloads = await all(client.iterate({ query: 'subscription { failing { n } }' }));
+    testMatch.same(payloads[0]?.data, { failing: { n: 1 } });
+    const error = payloads[1]?.errors?.[0];
+    assert.equal(error?.message, 'Internal error');
+    testMatch.like(error.extensions, { name: 'InternalError', status: 500 });
+    assert.ok(!JSON.stringify(payloads).includes('db-7'));
+    await client.dispose();
+  });
+
+  test('[2.4.2] a broken socket is logged by the leyyo logger, never the console, and its close reason says nothing of it', async () => {
+    const lines: unknown[][] = [];
+    // `error` is a getter that gives the method; typed as a plain property to spy on its getter.
+    const proto = Logger.prototype as unknown as { readonly error: unknown };
+    const logged = vi.spyOn(proto, 'error', 'get').mockReturnValue((...args: unknown[]) => {
+      lines.push(args);
+    });
+    const printed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const socket = connect(port, '127.0.0.1');
+      socket.on('error', () => undefined);
+      const answered: Buffer[] = [];
+      socket.on('data', (chunk: Buffer) => {
+        answered.push(chunk);
+      });
+      const closed = new Promise<void>((resolve) => {
+        socket.once('close', () => {
+          resolve();
+        });
+      });
+      socket.write(
+        `GET ${endpoint.path} HTTP/1.1\r\nHost: 127.0.0.1:${String(port)}\r\nConnection: Upgrade\r\n` +
+          'Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: graphql-transport-ws\r\n' +
+          'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n',
+      );
+      await vi.waitFor(() => {
+        assert.ok(Buffer.concat(answered).toString('latin1').includes('101 Switching'));
+      });
+      // A client frame without a mask breaks the protocol (RFC 6455, 5.1): the socket fails.
+      socket.write(Buffer.from([0x81, 0x01, 0x61]));
+      await closed;
+      await vi.waitFor(() => {
+        assert.ok(lines.some((l) => l[0] === 'websocket connection failed'));
+      });
+      assert.equal(printed.mock.calls.length, 0);
+      assert.ok(!Buffer.concat(answered).toString('latin1').includes('MASK'));
+    } finally {
+      logged.mockRestore();
+      printed.mockRestore();
     }
   });
 });

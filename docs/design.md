@@ -167,7 +167,11 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 - Errors: a failed call becomes a `GraphQLError` with
   `extensions: { name, status, params, correlation }`, never a code; 5xx with `Internal error`
   and `InternalError` only. An app middleware that refuses ends the operation without `data`.
-  Syntax and validation errors come from graphql-js as they are.
+  Syntax and validation errors come from graphql-js as they are. A subscription whose source
+  throws after its first event ends with one more payload carrying the error made the same way,
+  so a 5xx message never leaves through graphql-ws (2026-11-15). `@leyyo/graphql-ws` binds
+  graphql-ws itself (its `makeServer`, not `useServer` of `graphql-ws/use/ws`), so failures go to
+  the leyyo logger and a close reason never carries an error message.
 - Error texts (as in HTTP): the message of an error, and of each item of a multiple error
   (`extensions.items`), is in the call's language (`errorTexts.localize`, the language the
   middleware set in the operation's context); a 5xx keeps `Internal error`. Over HTTP, an answer

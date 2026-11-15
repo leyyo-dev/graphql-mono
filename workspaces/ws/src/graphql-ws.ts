@@ -3,6 +3,7 @@ import {
   CALL_REQUEST,
   asl,
   correlation,
+  logger,
   propagation,
   provider,
   setupError,
@@ -14,8 +15,8 @@ import { joinPath } from '@leyyo/common-http';
 import type { GraphqlLocal, GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
 import { HttpServerProvider } from '@leyyo/server';
 import { GraphQLError, parse, type ExecutionArgs } from 'graphql';
-import { useServer } from 'graphql-ws/use/ws';
-import { WebSocketServer } from 'ws';
+import { CloseCode, handleProtocols, makeServer, type ServerOptions } from 'graphql-ws';
+import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 
 /** Options of `graphqlWs.mount`. */
 export interface GraphqlWsOptions {
@@ -75,6 +76,24 @@ export interface GraphqlWs {
   mount(runtime: GraphqlRuntime, options?: GraphqlWsOptions): GraphqlWsEndpoint;
 }
 
+/** What graphql-ws keeps of a connection (`ctx.extra`). */
+interface SocketExtra {
+  /** The socket of the connection. */
+  readonly socket: WebSocket;
+  /** The upgrade request the connection came with. */
+  readonly request: IncomingMessage;
+}
+
+/** Disposes what `_serve` started. */
+interface Served {
+  dispose(): Promise<void>;
+}
+
+/** The ping of every connection, so a broken link is noticed: as graphql-ws does, 12 s. */
+const KEEP_ALIVE_MS = 12_000;
+/** The close reason of an internal failure; its message never goes to the client (`err.7.5`). */
+const INTERNAL_REASON = 'Internal server error';
+
 /** What an operation carries from its connection to the runtime. */
 interface OperationValues {
   readonly request: GraphqlRequest;
@@ -82,6 +101,8 @@ interface OperationValues {
 }
 
 class GraphqlWsImpl implements GraphqlWs {
+  private readonly _log = logger.named(GraphqlWsImpl);
+
   mount(runtime: GraphqlRuntime, options: GraphqlWsOptions = {}): GraphqlWsEndpoint {
     const http = provider.find(HttpServerProvider);
     if (http === undefined) {
@@ -105,7 +126,7 @@ class GraphqlWsImpl implements GraphqlWs {
       noServer: true,
       maxPayload: options.maxPayloadBytes ?? 1_048_576,
     });
-    const cleanup = useServer(
+    const cleanup = this._serve(
       {
         schema: runtime.schema,
         connectionInitWaitTimeout: options.connectionInitWaitTimeoutMs ?? 3_000,
@@ -195,6 +216,110 @@ class GraphqlWsImpl implements GraphqlWs {
         });
       },
     };
+  }
+
+  /**
+   * Binds graphql-ws to the WebSocket server, as its `useServer` of `graphql-ws/use/ws` does (it
+   * asks to copy it), but failures of the server, a socket or a message go to the leyyo logger,
+   * never to `console`, and the client gets only `Internal server error` as the close reason,
+   * never the message of the failure.
+   */
+  private _serve(
+    options: ServerOptions<Record<string, unknown> | undefined, SocketExtra>,
+    ws: WebSocketServer,
+  ): Served {
+    const server = makeServer(options);
+    ws.options.handleProtocols = handleProtocols;
+    ws.on('error', (e) => {
+      this._log.error('websocket server failed', e);
+      for (const client of ws.clients) {
+        client.close(CloseCode.InternalServerError, INTERNAL_REASON);
+      }
+    });
+    ws.on('connection', (socket: WebSocket, request: IncomingMessage) => {
+      socket.once('error', (e) => {
+        this._log.error('websocket connection failed', e);
+        socket.close(CloseCode.InternalServerError, INTERNAL_REASON);
+      });
+      let pongWait: ReturnType<typeof setTimeout> | undefined;
+      const ping = setInterval(() => {
+        if (socket.readyState !== socket.OPEN) {
+          return;
+        }
+        pongWait = setTimeout(() => {
+          socket.terminate();
+        }, KEEP_ALIVE_MS);
+        socket.once('pong', () => {
+          clearTimeout(pongWait);
+          pongWait = undefined;
+        });
+        socket.ping();
+      }, KEEP_ALIVE_MS);
+      const closed = server.opened(
+        {
+          protocol: socket.protocol,
+          send: (data) =>
+            new Promise<void>((resolve, reject) => {
+              if (socket.readyState !== socket.OPEN) {
+                resolve();
+                return;
+              }
+              socket.send(data, (e) => {
+                // ws passes null, not undefined, when the frame was sent.
+                if (e instanceof Error) {
+                  reject(e);
+                } else {
+                  resolve();
+                }
+              });
+            }),
+          close: (code, reason) => {
+            socket.close(code, reason);
+          },
+          onMessage: (cb) => {
+            socket.on('message', (data) => {
+              cb(this._textOf(data)).catch((e: unknown) => {
+                this._log.error('websocket message failed', e);
+                socket.close(CloseCode.InternalServerError, INTERNAL_REASON);
+              });
+            });
+          },
+        },
+        { socket, request },
+      );
+      socket.once('close', (code, reason) => {
+        clearTimeout(pongWait);
+        clearInterval(ping);
+        closed(code, String(reason)).catch((e: unknown) => {
+          this._log.error('websocket close failed', e);
+        });
+      });
+    });
+    return {
+      dispose: async () => {
+        for (const client of ws.clients) {
+          client.close(1001, 'Going away');
+        }
+        ws.removeAllListeners();
+        await new Promise<void>((resolve, reject) => {
+          ws.close((e) => {
+            if (e instanceof Error) {
+              reject(e);
+            } else {
+              resolve();
+            }
+          });
+        });
+      },
+    };
+  }
+
+  /** The text of a message as ws gives it: one buffer, its fragments, or an `ArrayBuffer`. */
+  private _textOf(data: RawData): string {
+    if (Array.isArray(data)) {
+      return Buffer.concat(data).toString('utf8');
+    }
+    return (Buffer.isBuffer(data) ? data : Buffer.from(data)).toString('utf8');
   }
 
   /**

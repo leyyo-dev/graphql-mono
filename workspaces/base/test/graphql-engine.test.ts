@@ -43,7 +43,7 @@ import {
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { HttpList, PageQuery } from '@leyyo/common-http';
 import { CanView, DenyView, fieldAccess } from '@leyyo/security';
-import { printSchema } from 'graphql';
+import { printSchema, type GraphQLError } from 'graphql';
 import {
   graphqlCall,
   graphqlEngine,
@@ -878,6 +878,19 @@ class TickResolver {
   }
 
   @GraphqlSubscription()
+  @Input(TickInput)
+  @Output(TickDto)
+  async *failing(input: TickInput): AsyncIterable<TickDto> {
+    await Promise.resolve();
+    yield Object.assign(new TickDto(), { n: 1, label: 'first' });
+    if (input.count === 1) {
+      // Stands in for a driver's error with a message that must not reach the client.
+      throw new TypeError('connection to db-7.internal:5432 refused');
+    }
+    throw new NotFoundError({ entity: 'tick', id: input.count });
+  }
+
+  @GraphqlSubscription()
   @Output(TickDto)
   once(): TickDto {
     return Object.assign(new TickDto(), { n: 1, label: 'once' });
@@ -915,6 +928,35 @@ describe('[6.9] subscriptions', () => {
     testMatch.same((query as { data?: unknown }).data, { ping: 'pong' });
     const once = await runtime.subscribe({ query: 'subscription { once { n } }' });
     assert.equal((once as { errors?: unknown[] }).errors?.length, 1);
+  });
+
+  test('[6.9.3] an error after the first event ends the stream with an answered error: a 5xx hidden, a public error with its text', async () => {
+    const runtime = tickRuntime();
+    const read = async (count: number): Promise<Record<string, unknown>[]> => {
+      const events = await runtime.subscribe({
+        query: `subscription { failing(count: ${String(count)}) { n } }`,
+      });
+      const got: Record<string, unknown>[] = [];
+      for await (const event of events as AsyncIterable<Record<string, unknown>>) {
+        got.push(event);
+      }
+      return got;
+    };
+    const hidden = await read(1);
+    assert.equal(hidden.length, 2);
+    testMatch.same(hidden[0]?.['data'], { failing: { n: 1 } });
+    const [internal] = (hidden[1]?.['errors'] ?? []) as GraphQLError[];
+    assert.equal(internal?.message, 'Internal error');
+    testMatch.like(internal.extensions, { name: 'InternalError', status: 500 });
+    assert.ok(!JSON.stringify(hidden).includes('db-7'));
+    const refused = await read(2);
+    const [missing] = (refused[1]?.['errors'] ?? []) as GraphQLError[];
+    testMatch.like(missing?.extensions, {
+      name: 'leyyo.core.NotFoundError',
+      status: 404,
+      params: { entity: 'tick', id: 2 },
+    });
+    assert.notEqual(missing?.message, 'Internal error');
   });
 });
 

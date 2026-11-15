@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import {
   CALL_REQUEST,
   asl,
+  config,
   correlation,
   logger,
   propagation,
@@ -12,7 +13,13 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { joinPath } from '@leyyo/common-http';
-import type { GraphqlLocal, GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
+import {
+  GRAPHQL_SIGNAL,
+  GraphqlConfig,
+  type GraphqlLocal,
+  type GraphqlRequest,
+  type GraphqlRuntime,
+} from '@leyyo/graphql';
 import { HttpServerProvider } from '@leyyo/server';
 import { GraphQLError, parse, type ExecutionArgs } from 'graphql';
 import { CloseCode, handleProtocols, makeServer, type ServerOptions } from 'graphql-ws';
@@ -44,6 +51,12 @@ export interface GraphqlWsOptions {
   readonly connectionInitWaitTimeoutMs?: number;
   /** The largest message; 1 MB by default. */
   readonly maxPayloadBytes?: number;
+  /**
+   * How long `close()` waits for a client to answer the close of its connection before the
+   * connection is cut; 5 000 by default, `0` waits as long as ws does (30 seconds). It bounds the
+   * drain of the application.
+   */
+  readonly closeTimeoutMs?: number;
 }
 
 /** The subscriptions endpoint as it runs. */
@@ -82,6 +95,8 @@ interface SocketExtra {
   readonly socket: WebSocket;
   /** The upgrade request the connection came with. */
   readonly request: IncomingMessage;
+  /** Aborted when the connection closes: `GRAPHQL_SIGNAL` of its operations. */
+  readonly signal: AbortSignal;
 }
 
 /** Disposes what `_serve` started. */
@@ -98,7 +113,12 @@ const INTERNAL_REASON = 'Internal server error';
 interface OperationValues {
   readonly request: GraphqlRequest;
   readonly callRequest: CallRequest;
+  /** Aborted when the connection closes. */
+  readonly signal: AbortSignal;
 }
+
+/** How long `close()` waits for a client to answer the close by default. */
+const CLOSE_TIMEOUT_MS = 5_000;
 
 class GraphqlWsImpl implements GraphqlWs {
   private readonly _log = logger.named(GraphqlWsImpl);
@@ -122,6 +142,7 @@ class GraphqlWsImpl implements GraphqlWs {
       h.toLowerCase(),
     );
     const maxOperations = options.maxOperations ?? 100;
+    const closeTimeoutMs = options.closeTimeoutMs ?? CLOSE_TIMEOUT_MS;
     const server = new WebSocketServer({
       noServer: true,
       maxPayload: options.maxPayloadBytes ?? 1_048_576,
@@ -150,13 +171,15 @@ class GraphqlWsImpl implements GraphqlWs {
           };
           let document;
           try {
-            document = parse(payload.query);
+            // Within the token limit of the runtime, before anything else reads the query.
+            document = parse(payload.query, { maxTokens: config.get(GraphqlConfig).maxTokens });
           } catch (e) {
             return [e instanceof GraphQLError ? e : new GraphQLError('The query cannot be read')];
           }
           const values: OperationValues = {
             request,
             callRequest: this._callRequestOf(ctx.extra.request, ctx.connectionParams, credentials),
+            signal: ctx.extra.signal,
           };
           return {
             schema: runtime.schema,
@@ -187,6 +210,7 @@ class GraphqlWsImpl implements GraphqlWs {
         },
       },
       server,
+      closeTimeoutMs,
     );
     http.addUpgrade({
       path,
@@ -227,6 +251,7 @@ class GraphqlWsImpl implements GraphqlWs {
   private _serve(
     options: ServerOptions<Record<string, unknown> | undefined, SocketExtra>,
     ws: WebSocketServer,
+    closeTimeoutMs: number,
   ): Served {
     const server = makeServer(options);
     ws.options.handleProtocols = handleProtocols;
@@ -241,6 +266,7 @@ class GraphqlWsImpl implements GraphqlWs {
         this._log.error('websocket connection failed', e);
         socket.close(CloseCode.InternalServerError, INTERNAL_REASON);
       });
+      const connection = new AbortController();
       let pongWait: ReturnType<typeof setTimeout> | undefined;
       const ping = setInterval(() => {
         if (socket.readyState !== socket.OPEN) {
@@ -285,11 +311,12 @@ class GraphqlWsImpl implements GraphqlWs {
             });
           },
         },
-        { socket, request },
+        { socket, request, signal: connection.signal },
       );
       socket.once('close', (code, reason) => {
         clearTimeout(pongWait);
         clearInterval(ping);
+        connection.abort();
         closed(code, String(reason)).catch((e: unknown) => {
           this._log.error('websocket close failed', e);
         });
@@ -300,16 +327,30 @@ class GraphqlWsImpl implements GraphqlWs {
         for (const client of ws.clients) {
           client.close(1001, 'Going away');
         }
+        // A client that never answers the close is cut, so the drain is not held up by it.
+        const cut =
+          closeTimeoutMs > 0
+            ? setTimeout(() => {
+                for (const client of ws.clients) {
+                  client.terminate();
+                }
+              }, closeTimeoutMs)
+            : undefined;
+        cut?.unref();
         ws.removeAllListeners();
-        await new Promise<void>((resolve, reject) => {
-          ws.close((e) => {
-            if (e instanceof Error) {
-              reject(e);
-            } else {
-              resolve();
-            }
+        try {
+          await new Promise<void>((resolve, reject) => {
+            ws.close((e) => {
+              if (e instanceof Error) {
+                reject(e);
+              } else {
+                resolve();
+              }
+            });
           });
-        });
+        } finally {
+          clearTimeout(cut);
+        }
       },
     };
   }
@@ -401,7 +442,10 @@ class GraphqlWsImpl implements GraphqlWs {
   }
 
   private _locals(values: OperationValues): readonly GraphqlLocal[] {
-    return [[CALL_REQUEST, values.callRequest]];
+    return [
+      [CALL_REQUEST, values.callRequest],
+      [GRAPHQL_SIGNAL, values.signal],
+    ];
   }
 }
 

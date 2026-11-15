@@ -2,6 +2,7 @@ import './guard.ts';
 
 export { graphqlCall, type GraphqlCallFields } from './graphql-call.ctx.ts';
 export { GraphqlConfig } from './config/graphql.config.ts';
+export { GRAPHQL_SIGNAL } from './graphql-signal.ts';
 export {
   graphqlEngine,
   type GraphqlEngine,

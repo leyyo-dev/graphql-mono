@@ -16,7 +16,13 @@ import {
   type HandlerContext,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { graphqlEngine, GraphqlQuery, GraphqlResolver, GraphqlSubscription } from '@leyyo/graphql';
+import {
+  GRAPHQL_SIGNAL,
+  graphqlEngine,
+  GraphqlQuery,
+  GraphqlResolver,
+  GraphqlSubscription,
+} from '@leyyo/graphql';
 import { graphqlWs, type GraphqlWsEndpoint } from '@leyyo/graphql-ws';
 import { httpServer } from '@leyyo/server';
 import { NodeHttpProvider } from '@leyyo/server-node';
@@ -40,6 +46,8 @@ const tickTenant = defineAslRules<{ tenantId: string }>('ws_test.Tenant', {
 
 /** Whether the endless subscription was stopped after its client left. */
 const endless = { isStopped: false };
+/** The signal of the subscription that waits for it. */
+const waiting: { signal?: AbortSignal } = {};
 
 @GraphqlResolver()
 class TickResolver {
@@ -90,6 +98,17 @@ class TickResolver {
 
   @GraphqlSubscription()
   @Output(TickDto)
+  async *untilAborted(_input: unknown, ctx: HandlerContext): AsyncIterable<TickDto> {
+    const signal = ctx.get(GRAPHQL_SIGNAL);
+    waiting.signal = signal;
+    yield Object.assign(new TickDto(), { n: 1 });
+    await new Promise((resolve) => {
+      signal.addEventListener('abort', resolve, { once: true });
+    });
+  }
+
+  @GraphqlSubscription()
+  @Output(TickDto)
   async *forever(): AsyncIterable<TickDto> {
     try {
       for (let n = 1; ; n++) {
@@ -107,6 +126,7 @@ let openUrl = '';
 let port = 0;
 let endpoint: GraphqlWsEndpoint;
 let openEndpoint: GraphqlWsEndpoint;
+let closingEndpoint: GraphqlWsEndpoint;
 const APP = 'https://app.test';
 
 /** A client of graphql-transport-ws, with the payload of its connection_init. */
@@ -177,6 +197,14 @@ beforeAll(async () => {
       container: new Container({ classes: [TickResolver] }),
     }),
     { path: '/open', maxOperations: 1 },
+  );
+  // Cuts a client that never answers the close after 100 ms; closed by its test.
+  closingEndpoint = graphqlWs.mount(
+    graphqlEngine.create({
+      resolvers: [TickResolver],
+      container: new Container({ classes: [TickResolver] }),
+    }),
+    { path: '/closing', closeTimeoutMs: 100 },
   );
   const address = await http.listen();
   port = address.port;
@@ -386,5 +414,50 @@ describe('[2.4] failures', () => {
       logged.mockRestore();
       printed.mockRestore();
     }
+  });
+});
+
+describe('[2.5] ends of an operation', () => {
+  test('[2.5.1] a client that stops a subscription aborts its signal', async () => {
+    const client = clientOf();
+    for await (const event of client.iterate({ query: 'subscription { untilAborted { n } }' })) {
+      testMatch.same(event.data, { untilAborted: { n: 1 } });
+      assert.equal(waiting.signal?.aborted, false);
+      break;
+    }
+    await vi.waitFor(
+      () => {
+        assert.equal(waiting.signal?.aborted, true);
+      },
+      { timeout: 1000 },
+    );
+    await client.dispose();
+  });
+
+  test('[2.5.2] close cuts a client that never answers the close after closeTimeoutMs', async () => {
+    const socket = connect(port, '127.0.0.1');
+    socket.on('error', () => undefined);
+    const answered: Buffer[] = [];
+    socket.on('data', (chunk: Buffer) => {
+      answered.push(chunk);
+    });
+    const closed = new Promise<void>((resolve) => {
+      socket.once('close', () => {
+        resolve();
+      });
+    });
+    socket.write(
+      `GET ${closingEndpoint.path} HTTP/1.1\r\nHost: 127.0.0.1:${String(port)}\r\nConnection: Upgrade\r\n` +
+        'Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: graphql-transport-ws\r\n' +
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n',
+    );
+    await vi.waitFor(() => {
+      assert.ok(Buffer.concat(answered).toString('latin1').includes('101 Switching'));
+    });
+    // The client never answers the close frame; ws alone would wait 30 seconds for it.
+    const startedAt = performance.now();
+    await closingEndpoint.close();
+    assert.ok(performance.now() - startedAt < 2_000);
+    await closed;
   });
 });

@@ -66,6 +66,26 @@ iterable: each item, through `@Output` (the type of one item), is an event, unti
 ends or the client stops (`return()`); one that answers once is a developer error
 (`leyyo.graphql.subscription-not-iterable`).
 
+Every resolver and every subscription reads the operation's abort signal with
+`ctx.get(GRAPHQL_SIGNAL)`, as a gRPC handler reads `ctx.get(GRPC_CALL).signal`. It is aborted when
+the operation ends: a query or a mutation that answered, a subscription that is completed or whose
+connection closed (also when `graphqlWs` closes at drain), and the signal the transport gave (a
+WebSocket connection that closed). A subscription source that waits for events stops on it:
+
+```ts
+async *orderChanged(input: OrderIdDto, ctx: HandlerContext): AsyncIterable<OrderDto> {
+  const signal = ctx.get(GRAPHQL_SIGNAL);
+  while (!signal.aborted) {
+    yield await orderEvents.next(input.orderId, { signal });
+  }
+}
+```
+
+When the client stops a subscription, `return()` ends a pending wait for the next event at once
+and waits at most one second for the source's own `return()`: a source stopped inside an `await`
+(not at a `yield`) ends only when that await settles, so one that ignores the signal never keeps
+the transport waiting, but its own clean-up runs only when its await settles.
+
 ## Schema
 
 ```ts

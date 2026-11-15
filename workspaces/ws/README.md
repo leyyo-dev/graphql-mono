@@ -77,4 +77,10 @@ drains.
   without a list only a browser of the upgrade's own origin, its `Host`, connects),
   `credentialHeaders` (`['authorization']`), `maxOperations` (100 at once per connection; one more
   is answered with an error),
-  `connectionInitWaitTimeoutMs` (3 000) and `maxPayloadBytes` (1 MB).
+  `connectionInitWaitTimeoutMs` (3 000), `maxPayloadBytes` (1 MB) and `closeTimeoutMs` (5 000:
+  how long `close()` at drain waits for a client to answer the close before its connection is
+  cut; `0` waits as long as ws does, 30 seconds).
+- `GRAPHQL_SIGNAL` of `@leyyo/graphql` (`ctx.get(GRAPHQL_SIGNAL)`) is aborted for every operation
+  of a connection when the connection closes, and for a subscription also when the client
+  completes it. A subscription source that waits for events stops on it; one that ignores it is
+  left after one second, so a client that left never keeps the connection or the drain waiting.

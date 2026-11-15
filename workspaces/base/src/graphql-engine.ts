@@ -46,6 +46,7 @@ import {
   type SelectionSetNode,
 } from 'graphql';
 import { graphqlCall } from './graphql-call.ctx.ts';
+import { GRAPHQL_SIGNAL } from './graphql-signal.ts';
 import { GraphqlConfig } from './config/graphql.config.ts';
 import { IntrospectionOffError } from './introspection-off.error.ts';
 import { QueryTooDeepError } from './query-too-deep.error.ts';
@@ -226,6 +227,72 @@ async function* endedOnError(
   }
 }
 
+/**
+ * How long `return()` of a subscription waits for its source to stop: a source stopped inside an
+ * `await` (not at a `yield`) finishes its `return()` only when that await settles, which may be
+ * never for an event that does not come.
+ */
+const RETURN_GRACE_MS = 1_000;
+
+/**
+ * The payloads of a subscription that end when the client leaves, even when its source waits for
+ * an event that never comes: `return()` aborts `stop` (the operation's `GRAPHQL_SIGNAL`), ends a
+ * pending `next()` at once and waits for the source's own `return()` at most `RETURN_GRACE_MS`.
+ * The end of the source aborts `stop` too.
+ */
+function stoppable(
+  source: AsyncIterable<GraphqlPayload>,
+  stop: AbortController,
+): AsyncIterableIterator<GraphqlPayload> {
+  const iterator = source[Symbol.asyncIterator]();
+  const done: IteratorReturnResult<undefined> = { done: true, value: undefined };
+  let ended: () => void = () => undefined;
+  const stopped = new Promise<IteratorReturnResult<undefined>>((resolve) => {
+    ended = () => {
+      resolve(done);
+    };
+  });
+  const finish = (): void => {
+    stop.abort();
+    ended();
+  };
+  return {
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    async next() {
+      if (stop.signal.aborted) {
+        return done;
+      }
+      try {
+        const step = await Promise.race([iterator.next(), stopped]);
+        if (step.done === true) {
+          finish();
+        }
+        return step;
+      } catch (e) {
+        finish();
+        throw e;
+      }
+    },
+    async return() {
+      finish();
+      const returned = Promise.resolve(iterator.return?.()).then(
+        () => undefined,
+        () => undefined,
+      );
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const grace = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, RETURN_GRACE_MS);
+        timer.unref();
+      });
+      await Promise.race([returned, grace]);
+      clearTimeout(timer);
+      return done;
+    },
+  };
+}
+
 /** The error a resolver threw, out of the `GraphQLError`s GraphQL wraps around it. */
 function causeOf(e: unknown): unknown {
   let error = e;
@@ -364,6 +431,14 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       ...(operation.name === undefined ? {} : { operationName: operation.name.value }),
     });
     const isPublic = this._isPublic(document, operation);
+    // The operation's own end, with the transport's signal (a connection that closed) when given.
+    const stop = new AbortController();
+    const given = locals.find(([key]) => key === GRAPHQL_SIGNAL)?.[1] as AbortSignal | undefined;
+    const signal = given === undefined ? stop.signal : AbortSignal.any([given, stop.signal]);
+    const operationLocals: readonly GraphqlLocal[] = [
+      ...locals.filter(([key]) => key !== GRAPHQL_SIGNAL),
+      [GRAPHQL_SIGNAL, signal],
+    ];
     const ctx = new HandlerContext({
       context: CONTEXT,
       host: GraphqlRuntimeImpl,
@@ -373,7 +448,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     const args = {
       schema: this.schema,
       document,
-      contextValue: { batches: new Map(), locals } satisfies OperationState,
+      contextValue: { batches: new Map(), locals: operationLocals } satisfies OperationState,
       ...(request.variables === undefined ? {} : { variableValues: request.variables }),
       ...(request.operationName === undefined ? {} : { operationName: request.operationName }),
     };
@@ -384,9 +459,12 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           return subscribed;
         }
         // Bound now: the transport reads the events later, outside the operation's context.
-        return endedOnError(
-          subscribed,
-          asl.bind((e: unknown) => this._refused(causeOf(e), ctx)),
+        return stoppable(
+          endedOnError(
+            subscribed,
+            asl.bind((e: unknown) => this._refused(causeOf(e), ctx)),
+          ),
+          stop,
         );
       }
       // The schema has @defer and @stream, which the plain `execute` of graphql refuses.
@@ -395,7 +473,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         return result;
       }
       if (isSubscribing) {
-        return payloadsOf(result.initialResult, result.subsequentResults);
+        return stoppable(payloadsOf(result.initialResult, result.subsequentResults), stop);
       }
       // A transport that answers once cannot send the later parts: they are stopped.
       await result.subsequentResults.return();
@@ -425,8 +503,9 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     };
     let span: TraceSpan | undefined;
     let failure: BaseError | undefined;
+    let isStreaming = false;
     try {
-      for (const [key, value] of locals) {
+      for (const [key, value] of operationLocals) {
         ctx.setLocal(key, value);
       }
       prepare?.(ctx);
@@ -434,12 +513,17 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       // resolvers are its children.
       span = tracing.start(operation.name === undefined ? kind : `${kind} ${operation.name.value}`);
       const result = await (span === undefined ? withApp() : span.within(withApp));
-      failure = isAsyncIterable(result) ? undefined : this._failureOf(result);
+      isStreaming = isAsyncIterable(result);
+      failure = isStreaming ? undefined : this._failureOf(result as ExecutionResult);
       return result;
     } catch (e) {
       failure = BaseError.cast(e);
       return this._refused(e, ctx);
     } finally {
+      // An answer in parts ends with its payloads (`stoppable`); any other with the operation.
+      if (!isStreaming) {
+        stop.abort();
+      }
       this._measure(ctx);
       tracing.end(span, failure);
     }

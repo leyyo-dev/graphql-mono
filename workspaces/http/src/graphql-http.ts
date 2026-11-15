@@ -2,6 +2,7 @@ import {
   asl,
   CALL_REQUEST,
   callLanguage,
+  config,
   correlation,
   errorTexts,
   propagation,
@@ -11,7 +12,12 @@ import {
   UnsupportedMediaTypeError,
 } from '@leyyo/core';
 import { joinPath } from '@leyyo/common-http';
-import type { GraphqlPayload, GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
+import {
+  GraphqlConfig,
+  type GraphqlPayload,
+  type GraphqlRequest,
+  type GraphqlRuntime,
+} from '@leyyo/graphql';
 import {
   HTTP_REQUEST,
   httpServer,
@@ -239,7 +245,9 @@ class GraphqlHttpImpl implements GraphqlHttp {
   /** Whether a `GET` asks for a mutation; a query that does not parse is left to the runtime. */
   private _isMutation(request: GraphqlRequest): boolean {
     try {
-      const operation = getOperationAST(parse(request.query), request.operationName);
+      // Within the token limit of the runtime, so a long query is not parsed through twice.
+      const document = parse(request.query, { maxTokens: config.get(GraphqlConfig).maxTokens });
+      const operation = getOperationAST(document, request.operationName);
       return operation?.operation === 'mutation';
     } catch {
       return false;

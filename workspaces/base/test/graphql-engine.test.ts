@@ -45,6 +45,7 @@ import { HttpList, PageQuery } from '@leyyo/common-http';
 import { CanView, DenyView, fieldAccess } from '@leyyo/security';
 import { printSchema, type GraphQLError } from 'graphql';
 import {
+  GRAPHQL_SIGNAL,
   graphqlCall,
   graphqlEngine,
   GraphqlField,
@@ -957,6 +958,82 @@ describe('[6.9] subscriptions', () => {
       params: { entity: 'tick', id: 2 },
     });
     assert.notEqual(missing?.message, 'Internal error');
+  });
+
+  test('[6.9.4] a stopped subscription aborts its signal; a source that ignores it is left after the grace', async () => {
+    const seen: AbortSignal[] = [];
+    @GraphqlResolver()
+    class WaitingResolver {
+      @GraphqlQuery()
+      @Output('boolean')
+      isOpen(_input: unknown, ctx: HandlerContext): boolean {
+        seen.push(ctx.get(GRAPHQL_SIGNAL));
+        return !ctx.get(GRAPHQL_SIGNAL).aborted;
+      }
+
+      @GraphqlSubscription()
+      @Output(TickDto)
+      async *heeding(_input: unknown, ctx: HandlerContext): AsyncIterable<TickDto> {
+        const signal = ctx.get(GRAPHQL_SIGNAL);
+        seen.push(signal);
+        yield Object.assign(new TickDto(), { n: 1, label: 'first' });
+        await new Promise((resolve) => {
+          signal.addEventListener('abort', resolve, { once: true });
+        });
+      }
+
+      @GraphqlSubscription()
+      @Output(TickDto)
+      async *deaf(): AsyncIterable<TickDto> {
+        yield Object.assign(new TickDto(), { n: 1, label: 'first' });
+        // An event that never comes, without a look at the signal.
+        await new Promise(() => undefined);
+      }
+    }
+    const runtime = graphqlEngine.create({
+      resolvers: [WaitingResolver],
+      container: new Container({ classes: [WaitingResolver] }),
+    });
+    const query = await runtime.execute({ query: '{ isOpen }' });
+    testMatch.same(query.data, { isOpen: true });
+    assert.equal(seen[0]?.aborted, true);
+    for (const field of ['heeding', 'deaf']) {
+      const events = (await runtime.subscribe({
+        query: `subscription { ${field} { n } }`,
+      })) as AsyncIterableIterator<unknown>;
+      assert.equal((await events.next()).done, false);
+      const pending = events.next();
+      const startedAt = performance.now();
+      await events.return?.();
+      testMatch.like(await pending, { done: true });
+      const tookMs = performance.now() - startedAt;
+      assert.ok(field === 'heeding' ? tookMs < 500 : tookMs < 2_000, `${field} ${String(tookMs)}`);
+    }
+    assert.equal(seen[1]?.aborted, true);
+  });
+
+  test('[6.9.5] a signal of the transport is joined: the signal of the operation ends with it, that of the transport stays', async () => {
+    const seen: AbortSignal[] = [];
+    @GraphqlResolver()
+    class SignalResolver {
+      @GraphqlQuery()
+      @Output('boolean')
+      given(_input: unknown, ctx: HandlerContext): boolean {
+        seen.push(ctx.get(GRAPHQL_SIGNAL));
+        return true;
+      }
+    }
+    const runtime = graphqlEngine.create({
+      resolvers: [SignalResolver],
+      container: new Container({ classes: [SignalResolver] }),
+    });
+    const transport = new AbortController();
+    const events = await runtime.subscribe({ query: '{ given }' }, undefined, [
+      [GRAPHQL_SIGNAL, transport.signal],
+    ]);
+    testMatch.same((events as { data?: unknown }).data, { given: true });
+    assert.equal(transport.signal.aborted, false);
+    assert.equal(seen[0]?.aborted, true);
   });
 });
 

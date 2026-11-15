@@ -1,9 +1,11 @@
+import { connect } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { DeveloperError } from '@leyyo/core';
 import {
   CALL_REQUEST,
   config,
   Container,
+  defineAslRules,
   Field,
   Input,
   Output,
@@ -29,6 +31,11 @@ class TickInput {
 }
 setFqn(TickInput, 'ws_test.TickInput');
 
+/** A propagated context field, as a service declares one. */
+const tickTenant = defineAslRules<{ tenantId: string }>('ws_test.Tenant', {
+  tenantId: { type: 'text', propagate: true },
+});
+
 /** Whether the endless subscription was stopped after its client left. */
 const endless = { isStopped: false };
 
@@ -45,6 +52,12 @@ class TickResolver {
   passed(_input: unknown, ctx: HandlerContext): string {
     const { headers } = ctx.get(CALL_REQUEST);
     return JSON.stringify([headers['cookie'], headers['x-forwarded-for'], headers['host']]);
+  }
+
+  @GraphqlQuery()
+  @Output('text')
+  tenant(): string {
+    return tickTenant.tenantId ?? 'none';
   }
 
   @GraphqlQuery()
@@ -101,6 +114,29 @@ const clientOf = (
       }
     },
   });
+
+/**
+ * Sends an upgrade by hand and resets the connection (TCP RST) as soon as the server answers, as
+ * a client that goes away does; resolves once the socket closed.
+ */
+function resetUpgrade(path: string, origin: string): Promise<void> {
+  const socket = connect(port, '127.0.0.1');
+  socket.on('error', () => undefined);
+  socket.once('data', () => {
+    socket.resetAndDestroy();
+  });
+  const closed = new Promise<void>((resolve) => {
+    socket.once('close', () => {
+      resolve();
+    });
+  });
+  socket.write(
+    `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${String(port)}\r\nConnection: Upgrade\r\n` +
+      'Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: graphql-transport-ws\r\n' +
+      `Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nOrigin: ${origin}\r\n\r\n`,
+  );
+  return closed;
+}
 
 async function all<T>(items: AsyncIterable<T>): Promise<T[]> {
   const got: T[] = [];
@@ -246,5 +282,39 @@ describe('[2.3] guards of the connection', () => {
       .poll(async () => (await all(client.iterate({ query: '{ whoami }' }))).length)
       .toBe(1);
     await client.dispose();
+  });
+
+  it('[2.3.4] a refused origin that resets the connection never ends the process', async () => {
+    for (let index = 0; index < 5; index += 1) {
+      await resetUpgrade(openEndpoint.path, 'https://evil.test');
+    }
+    // Time for the server to see the resets.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const client = clientOf({}, {}, openUrl);
+    expect(await all(client.iterate({ query: '{ whoami }' }))).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it('[2.3.5] the baggage of an untrusted caller never reaches the operation, by default', async () => {
+    const client = clientOf({}, { baggage: 'ws_test.Tenant.tenantId=%22t-9%22' });
+    expect(await all(client.iterate({ query: '{ tenant }' }))).toEqual([
+      { data: { tenant: 'none' } },
+    ]);
+    await client.dispose();
+  });
+
+  it('[2.3.6] a trusted caller (SERVER_IS_BAGGAGE_TRUSTED) sets the propagated fields', async () => {
+    config.$testReset();
+    config.load({ sources: [testTool.source({ SERVER_IS_BAGGAGE_TRUSTED: true })] });
+    try {
+      const client = clientOf({}, { baggage: 'ws_test.Tenant.tenantId=%22t-9%22' });
+      expect(await all(client.iterate({ query: '{ tenant }' }))).toEqual([
+        { data: { tenant: 't-9' } },
+      ]);
+      await client.dispose();
+    } finally {
+      config.$testReset();
+      config.load({ sources: [testTool.source()] });
+    }
   });
 });

@@ -263,13 +263,40 @@ describe('[2.3] lifecycle', () => {
 
 describe('[2.4] propagation', () => {
   it('[2.4.1] the fields of the baggage header are set in the operation context', async () => {
-    const reply = await server().inject({
+    // A trusted caller only (an internal service): isBaggageTrusted of the HTTP server.
+    const memory = MemoryHttpProvider.create()
+      .http({ contextPath: 'notes-api', isBaggageTrusted: true })
+      .attach();
+    graphqlHttp.mount(runtime());
+    const reply = await memory.inject({
       method: 'POST',
       path: '/notes-api/graphql',
       headers: { baggage: 'http_test.Tenant.tenantId=%22t-4%22' },
       body: { query: '{ tenant }' },
     });
     expect(bodyOf(reply)).toEqual({ data: { tenant: 't-4' } });
+  });
+
+  it('[2.4.2] the baggage of an untrusted caller never reaches the operation, by default', async () => {
+    const reply = await server().inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      headers: { baggage: 'http_test.Tenant.tenantId=%22t-4%22' },
+      body: { query: '{ tenant }' },
+    });
+    expect(bodyOf(reply)).toEqual({ data: { tenant: '' } });
+  });
+
+  it('[2.4.3] SERVER_IS_BAGGAGE_TRUSTED trusts the callers as for the routes of the server', async () => {
+    config.$testReset();
+    config.load({ sources: [testTool.source({ SERVER_IS_BAGGAGE_TRUSTED: true })] });
+    const reply = await server().inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      headers: { baggage: 'http_test.Tenant.tenantId=%22t-5%22' },
+      body: { query: '{ tenant }' },
+    });
+    expect(bodyOf(reply)).toEqual({ data: { tenant: 't-5' } });
   });
 });
 
@@ -324,5 +351,44 @@ describe('[2.6] locales', () => {
     const reply = await ask();
     expect(reply.headers['Content-Language']).toBe('pt-BR');
     expect(bodyOf(reply)).toMatchObject({ errors: [{ message: 'note 9 não encontrado' }] });
+  });
+});
+
+describe('[2.7] media type of a POST', () => {
+  it('[2.7.1] a form, multipart or text body is refused with 415 and never runs', async () => {
+    const memory = server();
+    for (const contentType of [
+      'application/x-www-form-urlencoded',
+      'multipart/form-data; boundary=x',
+      'text/plain;charset=UTF-8',
+    ]) {
+      const reply = await memory.inject({
+        method: 'POST',
+        path: '/notes-api/graphql',
+        headers: { 'content-type': contentType },
+        body: { query: 'mutation { removeNote(id: 3) }' },
+      });
+      expect(reply.status).toBe(415);
+      expect(bodyOf(reply)).toEqual({
+        errors: [{ message: 'A POST sends its operation as application/json' }],
+      });
+    }
+  });
+
+  it('[2.7.2] application/json with a charset is taken; no Content-Type needs a parsed body', async () => {
+    const memory = server();
+    const json = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      headers: { 'content-type': 'Application/JSON; charset=utf-8' },
+      body: { query: '{ hello }' },
+    });
+    expect(bodyOf(json)).toEqual({ data: { hello: 'hi' } });
+    const raw = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: '{"query":"{ hello }"}',
+    });
+    expect(raw.status).toBe(415);
   });
 });

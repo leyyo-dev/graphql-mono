@@ -7,6 +7,8 @@ import {
   propagation,
   provider,
   setupError,
+  tracing,
+  UnsupportedMediaTypeError,
 } from '@leyyo/core';
 import { joinPath } from '@leyyo/common-http';
 import type { GraphqlPayload, GraphqlRequest, GraphqlRuntime } from '@leyyo/graphql';
@@ -33,7 +35,13 @@ export interface GraphqlHttp {
    * `GET` for queries only, at the context path and `path` (`/orders-api/graphql`). Answers are
    * `application/graphql-response+json`: 200 with `data`, else the status of the first error
    * (400 for a request GraphQL cannot run); `application/json` with 200 for a client that asks
-   * only for that.
+   * only for that. A `POST` sends its operation as `application/json`; any other body (a form,
+   * `multipart/form-data`, `text/plain`: what a browser sends cross-site without a preflight) is
+   * answered 415 (`UnsupportedMediaTypeError`), so a page of another site cannot run a mutation
+   * with the user's cookies. A request without `Content-Type` passes only with a parsed body, as
+   * the service's own bulk dispatches one in the process. The caller's W3C `baggage` is read into
+   * the operation only when the HTTP server trusts it (`isBaggageTrusted` of `.http(...)`, else
+   * `SERVER_IS_BAGGAGE_TRUSTED`, off by default); the trace context is read either way.
    * @throws {DeveloperError} `leyyo.graphql.no-server` when no HTTP server is attached.
    */
   mount(runtime: GraphqlRuntime, options?: GraphqlHttpOptions): readonly HttpProviderRoute[];
@@ -70,7 +78,7 @@ class GraphqlHttpImpl implements GraphqlHttp {
     const routes: HttpProviderRoute[] = (['POST', 'GET'] as const).map((method) => ({
       method,
       path,
-      handle: (request) => this._handle(runtime, request),
+      handle: (request) => this._handle(runtime, server, request),
     }));
     // Through httpServer, so its dispatch (the service's own bulk) answers them too.
     for (const route of routes) {
@@ -79,7 +87,11 @@ class GraphqlHttpImpl implements GraphqlHttp {
     return routes;
   }
 
-  private async _handle(runtime: GraphqlRuntime, request: HttpRequest): Promise<HttpReply> {
+  private async _handle(
+    runtime: GraphqlRuntime,
+    server: HttpServerProvider,
+    request: HttpRequest,
+  ): Promise<HttpReply> {
     const isLegacy = this._isLegacy(request.headers['accept']);
     const read = this._read(request);
     if ('status' in read) {
@@ -104,8 +116,14 @@ class GraphqlHttpImpl implements GraphqlHttp {
         asl.setCorrelationId(given);
       }
       correlation.toHeaders(headers);
-      // The fields the caller propagated (W3C baggage), through their rules.
-      propagation.fromHeaders(request.headers);
+      // The fields another service propagated (W3C baggage), through their rules, only from a
+      // trusted caller (`isBaggageTrusted` of the HTTP server, as its own routes); the caller's
+      // trace context is read either way.
+      if (server.isBaggageTrusted) {
+        propagation.fromHeaders(request.headers);
+      } else {
+        tracing.extract(request.headers);
+      }
     }, [
       [HTTP_REQUEST, request],
       [CALL_REQUEST, request],
@@ -133,6 +151,10 @@ class GraphqlHttpImpl implements GraphqlHttp {
 
   /** The operation of the request, or why it cannot run. */
   private _read(request: HttpRequest): GraphqlRequest | Refusal {
+    const refused = this._checkMediaType(request);
+    if (refused !== undefined) {
+      return refused;
+    }
     const fields: Record<string, unknown> =
       request.method === 'GET'
         ? this._fromQuery(request.query)
@@ -166,6 +188,31 @@ class GraphqlHttpImpl implements GraphqlHttp {
       };
     }
     return operation;
+  }
+
+  /**
+   * Why a `POST` body cannot be taken: GraphQL over HTTP sends it as `application/json`. A form or
+   * a text body is what a browser sends to another site without a CORS preflight, so taking one
+   * would let any page run a mutation with the user's cookies. Without `Content-Type` only a body
+   * that is an object already passes: a dispatch in the process (the service's own bulk); a
+   * network request without one never has a parsed body.
+   */
+  private _checkMediaType(request: HttpRequest): Refusal | undefined {
+    if (request.method !== 'POST') {
+      return undefined;
+    }
+    const given = request.headers['content-type'];
+    const media = given?.split(';', 1)[0]?.trim().toLowerCase();
+    if (media === 'application/json' || (given === undefined && isRecord(request.body))) {
+      return undefined;
+    }
+    const error = new UnsupportedMediaTypeError('A POST sends its operation as application/json', {
+      contentType: media ?? '',
+    });
+    return {
+      status: typeof error.params['$status'] === 'number' ? error.params['$status'] : 415,
+      message: error.message,
+    };
   }
 
   /** The fields of a `GET`: `query`, `operationName` and `variables` (JSON text). */

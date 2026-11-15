@@ -64,6 +64,15 @@ meets the types. This holds for every rule below.
   asks only for `application/json` gets that, with 200 for every operation.
 - The correlation id comes from the request's headers and goes back in the answer's;
   `HTTP_REQUEST` is in the context, so middleware reads the headers as in HTTP.
+- A `POST` takes only `application/json` (2026-11-15): a form, multipart or text body is what a
+  browser sends cross-site without a preflight (CSRF), so it is answered 415
+  (`UnsupportedMediaTypeError` of `@leyyo/core`). Without `Content-Type` only a body that is an
+  object already passes: an in-process dispatch (the service's own bulk drops `Content-Type`);
+  a network request without one has no parsed body.
+- The W3C `baggage` of the caller is read only when the HTTP server trusts its callers
+  (`HttpServerProvider.isBaggageTrusted`: `.http({ isBaggageTrusted })`, else
+  `SERVER_IS_BAGGAGE_TRUSTED`), the same decision as the server's own routes; otherwise only the
+  trace context (`tracing.extract`). The same holds for `graphqlWs`, on the headers of the upgrade.
 - `GraphqlHttpHost` (next to `HttpServerHost` in the container) mounts the runtime of every
   `@GraphqlResolver` at `/graphql` at bootstrap, before the server starts, as `OpenApiHost` of
   leyyo/doc-mono does; nothing without resolvers, `leyyo.graphql.no-server` without a server.

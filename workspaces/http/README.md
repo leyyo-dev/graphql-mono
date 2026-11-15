@@ -54,6 +54,14 @@ Or let the lifecycle do it: add `GraphqlHttpHost` to the container next to `Http
 every `@GraphqlResolver` is served at `/graphql`.
 
 - `POST` for every operation, `GET` for queries only (a mutation is 405).
+- A `POST` sends its operation as `application/json` (a charset may follow). A form,
+  `multipart/form-data` or `text/plain` body, which a browser sends to another site without a
+  CORS preflight, is answered 415 (`UnsupportedMediaTypeError`) and never runs, so a page of
+  another site cannot run a mutation with the user's cookies.
+- The caller's W3C `baggage` (the context fields marked `propagate`) is read into the operation
+  only when the HTTP server trusts its callers, as for its own routes: `isBaggageTrusted` of
+  `.http(...)`, else `SERVER_IS_BAGGAGE_TRUSTED`, off by default. The trace context
+  (`traceparent`) is read either way.
 - `application/graphql-response+json`: 200 with `data`, else the status of the first error; a
   client that asks only for `application/json` gets 200.
 - A client that accepts `multipart/mixed` gets an answer with `@defer` or `@stream` in parts

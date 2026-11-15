@@ -6,6 +6,7 @@ import {
   propagation,
   provider,
   setupError,
+  tracing,
   type CallRequest,
   type HandlerContext,
 } from '@leyyo/core';
@@ -62,7 +63,9 @@ export interface GraphqlWs {
    * listens. Every operation runs through `runtime.subscribe` with the caller's request as
    * `CALL_REQUEST`: the headers of the upgrade request, and of the client's `connection_init`
    * payload (`{ authorization: 'Bearer ...' }`) only the `credentialHeaders` the upgrade request
-   * lacks, so `@Authenticate` and the caller middleware read them.
+   * lacks, so `@Authenticate` and the caller middleware read them. The caller's W3C `baggage` is
+   * read into the operation only when the HTTP server trusts it (`isBaggageTrusted` of
+   * `.http(...)`, else `SERVER_IS_BAGGAGE_TRUSTED`, off by default); the trace context either way.
    * @throws {DeveloperError} `leyyo.graphql.no-server` when no HTTP server is attached,
    * `leyyo.http.upgrade-unsupported` for a server that cannot upgrade.
    */
@@ -144,11 +147,19 @@ class GraphqlWsImpl implements GraphqlWs {
         // WebSocket sends parts: a query with @defer or @stream gives each as a `next`.
         execute: (args) => {
           const values = args.contextValue as OperationValues;
-          return runtime.subscribe(values.request, this._prepare(values), this._locals(values));
+          return runtime.subscribe(
+            values.request,
+            this._prepare(http, values),
+            this._locals(values),
+          );
         },
         subscribe: (args) => {
           const values = args.contextValue as OperationValues;
-          return runtime.subscribe(values.request, this._prepare(values), this._locals(values));
+          return runtime.subscribe(
+            values.request,
+            this._prepare(http, values),
+            this._locals(values),
+          );
         },
       },
       server,
@@ -156,6 +167,11 @@ class GraphqlWsImpl implements GraphqlWs {
     http.addUpgrade({
       path,
       handle: (request, socket, head) => {
+        // A client that resets the connection while it is refused: without a listener its
+        // ECONNRESET would end the process. ws adds listeners of its own in `handleUpgrade`.
+        socket.on('error', () => {
+          socket.destroy();
+        });
         if (!this._isOriginAllowed(request, origins)) {
           socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
           return;
@@ -235,14 +251,24 @@ class GraphqlWsImpl implements GraphqlWs {
     };
   }
 
-  /** The correlation id and the propagated fields of the caller, in the operation's context. */
-  private _prepare(values: OperationValues): (ctx: HandlerContext) => void {
+  /**
+   * The correlation id and the trace context of the caller, in the operation's context; its
+   * propagated fields (W3C baggage) only when the HTTP server trusts its callers, as its routes.
+   */
+  private _prepare(
+    http: HttpServerProvider,
+    values: OperationValues,
+  ): (ctx: HandlerContext) => void {
     return () => {
       const given = correlation.fromHeaders(values.callRequest.headers);
       if (given !== undefined) {
         asl.setCorrelationId(given);
       }
-      propagation.fromHeaders(values.callRequest.headers);
+      if (http.isBaggageTrusted) {
+        propagation.fromHeaders(values.callRequest.headers);
+      } else {
+        tracing.extract(values.callRequest.headers);
+      }
     };
   }
 

@@ -174,10 +174,28 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   the leyyo logger and a close reason never carries an error message.
 - Error texts (as in HTTP): the message of an error, and of each item of a multiple error
   (`extensions.items`), is in the call's language (`errorTexts.localize`, the language the
-  middleware set in the operation's context); a 5xx keeps `Internal error`. Over HTTP, an answer
-  with errors carries `Content-Language` when the process has error texts: the locale of the call
-  (`callLanguage.locale`), the tag the language policy of leyyo/core accepted (`pt` by default,
-  `pt-BR` once `@leyyo/i18n-locale` is attached; 2026-11-14).
+  middleware set in the operation's context); a 5xx keeps `Internal error`.
+- `Content-Language` (one rule for every Leyyo transport, 2026-11-16; before, only answers with
+  errors carried it, hidden 5xx too): it names the locale of the texts an answer carries
+  (`callLanguage.locale`, the tag the language policy of leyyo/core accepted: `pt` by default,
+  `pt-BR` once `@leyyo/i18n-locale` is attached) and is given only when there are such texts: a
+  public Leyyo error (`extensions.name`, not `InternalError`) while the process has error texts,
+  or data of a call that set a language of its own (`callLanguage.given`). GraphQL's own errors
+  (syntax, validation) are English and name none. `graphqlLanguage.of(payload, call)` of
+  `@leyyo/graphql` decides. Over HTTP it is the `Content-Language` header with
+  `Vary: Accept-Language` (an answer in parts names the language of a call that set one, as its
+  parts are not known yet); over graphql-ws, which has no headers, `extensions.language` of each
+  payload.
+- Refused requests over HTTP (2026-11-16): a request GraphQL cannot run before any operation
+  (no query, variables that are not an object, an operation name that is not a string:
+  `OperationInvalidError` with `field` and `expected`, 400; a mutation over `GET`:
+  `MutationOverGetError`, 405 with `Allow: POST`; another media type: `UnsupportedMediaTypeError`, 415) is answered in the envelope of the operations' errors (`graphqlErrors.from`):
+  `{ errors: [{ message, extensions: { name, status, params } }] }`, the message from the error
+  texts in the default language (no caller middleware ran yet).
+- graphql-ws keeps at most `maxBufferedBytes` (4 MB by default, `0` for no limit) waiting to go
+  out per connection: a message beyond it closes the connection with 1013 (`too much buffered`)
+  instead of buffering without end for a client that reads slower than it is sent to, as
+  `@leyyo/websocket`'s providers do (2026-11-16).
 
 ### Resolvers (2026-11-06)
 

@@ -66,6 +66,26 @@ every `@GraphqlResolver` is served at `/graphql`.
   client that asks only for `application/json` gets 200.
 - A client that accepts `multipart/mixed` gets an answer with `@defer` or `@stream` in parts
   (`multipart/mixed; boundary="-"; deferSpec=20220824`, as Apollo and urql read it); another gets
-  an error for such an operation.
+  an error for such an operation. The parts are written as the client takes them, through the
+  stream path of `@leyyo/server`: a client that stops reading is cut after the server's
+  `streamWriteStallMs` (60 seconds by default, `SERVER_STREAM_WRITE_STALL_MS`).
 - The correlation id of the request comes back in the answer; middleware reads the request
   through `HTTP_REQUEST`.
+- A request GraphQL cannot run (no query, variables that are not an object, an operation name
+  that is not a string, a mutation over `GET`, another media type) is answered with the error in
+  the envelope of the operations' errors: `{ errors: [{ message, extensions: { name, status,
+params } }] }` (`leyyo.graphql.OperationInvalidError` 400, `leyyo.graphql.MutationOverGetError`
+  405, `leyyo.core.UnsupportedMediaTypeError` 415), the message from the error texts.
+- `Content-Language`, with `Vary: Accept-Language`, follows the rule of every Leyyo transport: it
+  names the locale of the texts the answer carries and is written only when there are such
+  texts: a public Leyyo error while the process has error texts (`errorTexts.use`), or data of a
+  call that set a language of its own (the caller middleware found one in `Accept-Language`).
+  GraphQL's own errors and a hidden 5xx name none.
+
+## Breaking
+
+- Next release (after the current version): the 400, 405 and 415 refusals carry the error's
+  name, status and params in `extensions`, and their messages changed (`The request needs a
+query` is now `The query of the request must be a text`); tell them apart by
+  `extensions.name`. `Content-Language` is no longer written for errors that are not localized
+  (GraphQL's own, a hidden 5xx) and is written for data of a call with a language of its own.

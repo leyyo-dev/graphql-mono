@@ -171,7 +171,18 @@ describe('[2.1] endpoint', () => {
     const memory = server();
     const empty = await memory.inject({ method: 'POST', path: '/notes-api/graphql', body: {} });
     assert.equal(empty.status, 400);
-    testMatch.same(bodyOf(empty), { errors: [{ message: 'The request needs a query' }] });
+    testMatch.like(bodyOf(empty), {
+      errors: [
+        {
+          message: 'The query of the request must be a text',
+          extensions: {
+            name: 'leyyo.graphql.OperationInvalidError',
+            status: 400,
+            params: { field: 'query', expected: 'a text' },
+          },
+        },
+      ],
+    });
     const broken = await memory.inject({
       method: 'POST',
       path: '/notes-api/graphql',
@@ -370,8 +381,13 @@ describe('[2.7] media type of a POST', () => {
         body: { query: 'mutation { removeNote(id: 3) }' },
       });
       assert.equal(reply.status, 415);
-      testMatch.same(bodyOf(reply), {
-        errors: [{ message: 'A POST sends its operation as application/json' }],
+      testMatch.like(bodyOf(reply), {
+        errors: [
+          {
+            message: 'A POST sends its operation as application/json',
+            extensions: { name: 'leyyo.core.UnsupportedMediaTypeError', status: 415 },
+          },
+        ],
       });
     }
   });
@@ -391,5 +407,132 @@ describe('[2.7] media type of a POST', () => {
       body: '{"query":"{ hello }"}',
     });
     assert.equal(raw.status, 415);
+  });
+});
+
+describe('[2.8] refused requests', () => {
+  test('[2.8.1] answer the public error envelope: the class name, its status and params', async () => {
+    const memory = server();
+    const variables = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello }', variables: [1] },
+    });
+    assert.equal(variables.status, 400);
+    testMatch.like(bodyOf(variables), {
+      errors: [
+        {
+          message: 'The variables of the request must be an object',
+          extensions: {
+            name: 'leyyo.graphql.OperationInvalidError',
+            params: { field: 'variables' },
+          },
+        },
+      ],
+    });
+    const name = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello }', operationName: 5 },
+    });
+    testMatch.like(bodyOf(name), {
+      errors: [
+        {
+          extensions: {
+            name: 'leyyo.graphql.OperationInvalidError',
+            params: { field: 'operationName' },
+          },
+        },
+      ],
+    });
+    const mutation = await memory.inject({
+      method: 'GET',
+      path: '/notes-api/graphql',
+      query: { query: 'mutation { removeNote(id: 1) }' },
+    });
+    assert.equal(mutation.status, 405);
+    assert.equal(mutation.headers['Allow'], 'POST');
+    testMatch.like(bodyOf(mutation), {
+      errors: [
+        {
+          message: 'A mutation is sent with POST',
+          extensions: { name: 'leyyo.graphql.MutationOverGetError', status: 405 },
+        },
+      ],
+    });
+    // Without error texts nothing is localized: no Content-Language.
+    assert.equal(mutation.headers['Content-Language'], undefined);
+  });
+
+  test('[2.8.2] with error texts the refusal is localized in the default language and says so', async () => {
+    errorTexts.use(
+      new MapErrorTextSource({
+        tr: { OperationInvalidError: 'İsteğin {{field}} alanı {{expected}} olmalı' },
+      }),
+    );
+    callLanguage.setDefault('tr');
+    const reply = await server().inject({ method: 'POST', path: '/notes-api/graphql', body: {} });
+    assert.equal(reply.status, 400);
+    assert.equal(reply.headers['Content-Language'], 'tr');
+    assert.equal(reply.headers['Vary'], 'Accept-Language');
+    testMatch.like(bodyOf(reply), {
+      errors: [{ message: 'İsteğin query alanı a text olmalı' }],
+    });
+  });
+});
+
+describe('[2.9] Content-Language', () => {
+  test('[2.9.1] data of a call with a language names it', async () => {
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    graphqlHttp.mount(runtime(new PipelineSettings().use(turkishDef)));
+    const reply = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello }' },
+    });
+    assert.equal(reply.headers['Content-Language'], 'tr');
+    assert.equal(reply.headers['Vary'], 'Accept-Language');
+  });
+
+  test("[2.9.2] an error not written by the error texts names nothing: GraphQL's own, hidden 5xx", async () => {
+    errorTexts.use(new MapErrorTextSource({ tr: { NotFoundError: 'bulunamadı' } }));
+    const memory = server();
+    const invalid = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ nothing }' },
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.headers['Content-Language'], undefined);
+    const missing = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ missing }' },
+    });
+    // A call without a language of its own: the texts, and the header, of the default locale.
+    assert.equal(missing.headers['Content-Language'], 'en');
+  });
+
+  test('[2.9.3] answers in parts name the language of a call that set one', async () => {
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    graphqlHttp.mount(runtime(new PipelineSettings().use(turkishDef)));
+    const parts = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      headers: { accept: 'multipart/mixed; deferSpec=20220824, application/json' },
+      body: { query: '{ hello ... @defer { later } }' },
+    });
+    assert.ok(parts.contentType?.includes('multipart/mixed'));
+    assert.equal(parts.headers['Content-Language'], 'tr');
+  });
+
+  test('[2.9.4] data of a call without a language of its own names nothing', async () => {
+    const plain = await server().inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello }' },
+    });
+    assert.equal(plain.status, 200);
+    assert.equal(plain.headers['Content-Language'], undefined);
   });
 });

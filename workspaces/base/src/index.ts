@@ -13,6 +13,12 @@ export {
   type GraphqlRuntime,
 } from './graphql-engine.ts';
 export { graphqlEnum, type GraphqlEnum } from './graphql-enum.ts';
+export { graphqlErrors, type GraphqlErrors } from './graphql-errors.ts';
+export {
+  graphqlLanguage,
+  type GraphqlCallLanguage,
+  type GraphqlLanguage,
+} from './graphql-language.ts';
 export {
   GraphqlField,
   GraphqlMutation,
@@ -28,6 +34,8 @@ export {
 } from './resolver.ts';
 export { schemaBuilder, type SchemaBuilder, type SchemaBuildOptions } from './schema-builder.ts';
 export { IntrospectionOffError } from './introspection-off.error.ts';
+export { MutationOverGetError } from './mutation-over-get.error.ts';
+export { OperationInvalidError } from './operation-invalid.error.ts';
 export { QueryTooDeepError } from './query-too-deep.error.ts';
 export { QueryTooLargeError } from './query-too-large.error.ts';
 export { UnknownEnumNameError } from './unknown-enum-name.error.ts';

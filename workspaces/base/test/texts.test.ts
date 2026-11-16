@@ -2,6 +2,8 @@ import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   IntrospectionOffError,
+  MutationOverGetError,
+  OperationInvalidError,
   QueryTooDeepError,
   QueryTooLargeError,
   UnknownEnumNameError,
@@ -19,6 +21,8 @@ describe('[3.1] en texts', () => {
       QueryTooDeepError,
       QueryTooLargeError,
       IntrospectionOffError,
+      OperationInvalidError,
+      MutationOverGetError,
     ]) {
       assert.equal(typeof errors[cls.name], 'string', cls.name);
     }

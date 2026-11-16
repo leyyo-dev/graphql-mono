@@ -79,7 +79,13 @@ drains.
   is answered with an error),
   `connectionInitWaitTimeoutMs` (3 000), `maxPayloadBytes` (1 MB) and `closeTimeoutMs` (5 000:
   how long `close()` at drain waits for a client to answer the close before its connection is
-  cut; `0` waits as long as ws does, 30 seconds).
+  cut; `0` waits as long as ws does, 30 seconds), `maxBufferedBytes` (4 MB, `0` for no limit:
+  the bytes a connection may have waiting to go out; a message beyond it closes the connection
+  with 1013, `too much buffered`, instead of buffering without end for a slow client).
+- WebSocket has no headers, so a payload names its language in `extensions.language`, by the
+  rule every Leyyo transport follows for `Content-Language`: only when it carries texts of the
+  call's language, a public Leyyo error while the process has error texts, or data of a call
+  that set a language of its own (`callLanguage.locale`).
 - `GRAPHQL_SIGNAL` of `@leyyo/graphql` (`ctx.get(GRAPHQL_SIGNAL)`) is aborted for every operation
   of a connection when the connection closes, and for a subscription also when the client
   completes it. A subscription source that waits for events stops on it; one that ignores it is

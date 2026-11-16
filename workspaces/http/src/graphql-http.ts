@@ -1,19 +1,23 @@
 import {
   asl,
   CALL_REQUEST,
-  callLanguage,
   config,
   correlation,
-  errorTexts,
   propagation,
   provider,
   setupError,
   tracing,
   UnsupportedMediaTypeError,
+  type BaseError,
 } from '@leyyo/core';
 import { joinPath } from '@leyyo/common-http';
 import {
   GraphqlConfig,
+  graphqlErrors,
+  graphqlLanguage,
+  MutationOverGetError,
+  OperationInvalidError,
+  type GraphqlCallLanguage,
   type GraphqlPayload,
   type GraphqlRequest,
   type GraphqlRuntime,
@@ -63,7 +67,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** A request GraphQL cannot run, before any operation starts. */
 interface Refusal {
   readonly status: number;
-  readonly message: string;
+  readonly error: BaseError;
   readonly headers?: Readonly<Record<string, string>>;
 }
 
@@ -101,22 +105,28 @@ class GraphqlHttpImpl implements GraphqlHttp {
     const isLegacy = this._isLegacy(request.headers['accept']);
     const read = this._read(request);
     if ('status' in read) {
+      // The error of a refused request, in the envelope of the operations' errors (its name in
+      // `extensions`), in the default language: no caller middleware ran.
+      const refused: ExecutionResult = { errors: [graphqlErrors.from(read.error)] };
       return this._reply(
         read.status,
-        { errors: [{ message: read.message }] },
+        refused,
         isLegacy,
-        read.headers ?? {},
+        this._withLanguage(
+          { ...read.headers },
+          graphqlLanguage.of(refused, graphqlLanguage.read()),
+        ),
       );
     }
     const headers: Record<string, string> = {};
     // Read after the operation, in its context, where the middleware set the language: the locale
     // the language policy of leyyo/core accepted (`pt-BR` with @leyyo/i18n-locale, else `pt`).
-    let languageOf = (): string | undefined => undefined;
+    let languageOf = (): GraphqlCallLanguage => graphqlLanguage.read();
     // A client that accepts multipart/mixed takes an answer in parts (@defer, @stream).
     const isMultipart = /multipart\/mixed/i.test(request.headers['accept'] ?? '');
     const run = isMultipart ? runtime.subscribe.bind(runtime) : runtime.execute.bind(runtime);
     const result = await run(read, () => {
-      languageOf = asl.bind(() => callLanguage.locale);
+      languageOf = asl.bind(() => graphqlLanguage.read());
       const given = correlation.fromHeaders(request.headers);
       if (given !== undefined) {
         asl.setCorrelationId(given);
@@ -135,9 +145,14 @@ class GraphqlHttpImpl implements GraphqlHttp {
       [CALL_REQUEST, request],
     ]);
     if (Symbol.asyncIterator in result) {
+      // The parts are not known yet: only a call with a language of its own names it.
+      const call = languageOf();
       return {
         status: 200,
-        headers: { ...headers, 'Cache-Control': 'no-cache' },
+        headers: this._withLanguage(
+          { ...headers, 'Cache-Control': 'no-cache' },
+          call.given === undefined ? undefined : call.locale,
+        ),
         body: undefined,
         stream: {
           format: 'multipart',
@@ -146,13 +161,14 @@ class GraphqlHttpImpl implements GraphqlHttp {
         },
       };
     }
-    const language = languageOf();
-    if (result.errors !== undefined && errorTexts.source !== undefined && language !== undefined) {
-      headers['Content-Language'] = language;
-    }
     // A client of application/json reads the errors of an operation from the body, never from
     // the status.
-    return this._reply(isLegacy ? 200 : this._statusOf(result), result, isLegacy, headers);
+    return this._reply(
+      isLegacy ? 200 : this._statusOf(result),
+      result,
+      isLegacy,
+      this._withLanguage(headers, graphqlLanguage.of(result, languageOf())),
+    );
   }
 
   /** The operation of the request, or why it cannot run. */
@@ -169,17 +185,19 @@ class GraphqlHttpImpl implements GraphqlHttp {
           : {};
     const { query, variables, operationName } = fields;
     if (typeof query !== 'string' || query === '') {
-      return { status: 400, message: 'The request needs a query' };
+      return this._refuse(new OperationInvalidError({ field: 'query', expected: 'a text' }));
     }
     if (variables !== undefined && variables !== null && !isRecord(variables)) {
-      return { status: 400, message: 'The variables must be an object' };
+      return this._refuse(new OperationInvalidError({ field: 'variables', expected: 'an object' }));
     }
     if (
       operationName !== undefined &&
       operationName !== null &&
       typeof operationName !== 'string'
     ) {
-      return { status: 400, message: 'The operation name must be a string' };
+      return this._refuse(
+        new OperationInvalidError({ field: 'operationName', expected: 'a text' }),
+      );
     }
     const operation = {
       query,
@@ -187,11 +205,7 @@ class GraphqlHttpImpl implements GraphqlHttp {
       ...(typeof operationName === 'string' ? { operationName } : {}),
     };
     if (request.method === 'GET' && this._isMutation(operation)) {
-      return {
-        status: 405,
-        message: 'A mutation is sent with POST',
-        headers: { Allow: 'POST' },
-      };
+      return this._refuse(new MutationOverGetError(), { Allow: 'POST' });
     }
     return operation;
   }
@@ -212,13 +226,35 @@ class GraphqlHttpImpl implements GraphqlHttp {
     if (media === 'application/json' || (given === undefined && isRecord(request.body))) {
       return undefined;
     }
-    const error = new UnsupportedMediaTypeError('A POST sends its operation as application/json', {
-      contentType: media ?? '',
-    });
+    return this._refuse(
+      new UnsupportedMediaTypeError('A POST sends its operation as application/json', {
+        contentType: media ?? '',
+      }),
+    );
+  }
+
+  /** A refusal of `error`, with the status it declares. */
+  private _refuse(error: BaseError, headers?: Readonly<Record<string, string>>): Refusal {
+    const status = error.params['$status'];
     return {
-      status: typeof error.params['$status'] === 'number' ? error.params['$status'] : 415,
-      message: error.message,
+      status: typeof status === 'number' ? status : 400,
+      error,
+      ...(headers === undefined ? {} : { headers }),
     };
+  }
+
+  /**
+   * The headers with `Content-Language` of `locale` (the rule of every Leyyo transport, see
+   * `graphqlLanguage.of`) and `Vary: Accept-Language`, so a cache keeps an answer per language.
+   */
+  private _withLanguage(
+    headers: Record<string, string>,
+    locale: string | undefined,
+  ): Record<string, string> {
+    if (locale === undefined) {
+      return headers;
+    }
+    return { ...headers, 'Content-Language': locale, Vary: 'Accept-Language' };
   }
 
   /** The fields of a `GET`: `query`, `operationName` and `variables` (JSON text). */

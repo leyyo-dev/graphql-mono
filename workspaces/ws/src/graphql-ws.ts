@@ -16,7 +16,10 @@ import { joinPath } from '@leyyo/common-http';
 import {
   GRAPHQL_SIGNAL,
   GraphqlConfig,
+  graphqlLanguage,
+  type GraphqlCallLanguage,
   type GraphqlLocal,
+  type GraphqlPayload,
   type GraphqlRequest,
   type GraphqlRuntime,
 } from '@leyyo/graphql';
@@ -57,6 +60,12 @@ export interface GraphqlWsOptions {
    * drain of the application.
    */
   readonly closeTimeoutMs?: number;
+  /**
+   * The bytes one connection may have waiting to go out (`bufferedAmount` of the socket); 4 MB by
+   * default, `0` for no limit. A message beyond it closes the connection (1013, try again later)
+   * instead of buffering without end for a client that reads slower than it is sent to.
+   */
+  readonly maxBufferedBytes?: number;
 }
 
 /** The subscriptions endpoint as it runs. */
@@ -115,10 +124,18 @@ interface OperationValues {
   readonly callRequest: CallRequest;
   /** Aborted when the connection closes. */
   readonly signal: AbortSignal;
+  /** Reads the call's language, bound to the operation's context once it opened. */
+  language: () => GraphqlCallLanguage;
 }
+
+/** The close of a connection whose client reads slower than it is sent to (RFC 6455, 1013). */
+const TRY_AGAIN_LATER = 1013;
+const BUFFERED_REASON = 'too much buffered';
 
 /** How long `close()` waits for a client to answer the close by default. */
 const CLOSE_TIMEOUT_MS = 5_000;
+/** The bytes a connection may have waiting to go out by default, 4 MB. */
+const MAX_BUFFERED_BYTES = 4_194_304;
 
 class GraphqlWsImpl implements GraphqlWs {
   private readonly _log = logger.named(GraphqlWsImpl);
@@ -143,6 +160,7 @@ class GraphqlWsImpl implements GraphqlWs {
     );
     const maxOperations = options.maxOperations ?? 100;
     const closeTimeoutMs = options.closeTimeoutMs ?? CLOSE_TIMEOUT_MS;
+    const maxBufferedBytes = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
     const server = new WebSocketServer({
       noServer: true,
       maxPayload: options.maxPayloadBytes ?? 1_048_576,
@@ -180,6 +198,7 @@ class GraphqlWsImpl implements GraphqlWs {
             request,
             callRequest: this._callRequestOf(ctx.extra.request, ctx.connectionParams, credentials),
             signal: ctx.extra.signal,
+            language: () => graphqlLanguage.read(),
           };
           return {
             schema: runtime.schema,
@@ -192,25 +211,12 @@ class GraphqlWsImpl implements GraphqlWs {
           } satisfies ExecutionArgs;
         },
         // WebSocket sends parts: a query with @defer or @stream gives each as a `next`.
-        execute: (args) => {
-          const values = args.contextValue as OperationValues;
-          return runtime.subscribe(
-            values.request,
-            this._prepare(http, values),
-            this._locals(values),
-          );
-        },
-        subscribe: (args) => {
-          const values = args.contextValue as OperationValues;
-          return runtime.subscribe(
-            values.request,
-            this._prepare(http, values),
-            this._locals(values),
-          );
-        },
+        execute: (args) => this._run(runtime, http, args.contextValue as OperationValues),
+        subscribe: (args) => this._run(runtime, http, args.contextValue as OperationValues),
       },
       server,
       closeTimeoutMs,
+      maxBufferedBytes,
     );
     http.addUpgrade({
       path,
@@ -252,6 +258,7 @@ class GraphqlWsImpl implements GraphqlWs {
     options: ServerOptions<Record<string, unknown> | undefined, SocketExtra>,
     ws: WebSocketServer,
     closeTimeoutMs: number,
+    maxBufferedBytes: number,
   ): Served {
     const server = makeServer(options);
     ws.options.handleProtocols = handleProtocols;
@@ -287,6 +294,14 @@ class GraphqlWsImpl implements GraphqlWs {
           send: (data) =>
             new Promise<void>((resolve, reject) => {
               if (socket.readyState !== socket.OPEN) {
+                resolve();
+                return;
+              }
+              if (
+                maxBufferedBytes > 0 &&
+                socket.bufferedAmount + Buffer.byteLength(data) > maxBufferedBytes
+              ) {
+                socket.close(TRY_AGAIN_LATER, BUFFERED_REASON);
                 resolve();
                 return;
               }
@@ -421,6 +436,47 @@ class GraphqlWsImpl implements GraphqlWs {
   }
 
   /**
+   * Runs an operation and names the language of each payload in its `extensions.language` (the
+   * rule of every Leyyo transport for `Content-Language`, see `graphqlLanguage.of`): WebSocket
+   * has no headers.
+   */
+  private async _run(
+    runtime: GraphqlRuntime,
+    http: HttpServerProvider,
+    values: OperationValues,
+  ): Promise<AsyncIterable<GraphqlPayload> | GraphqlPayload> {
+    const result = await runtime.subscribe(
+      values.request,
+      this._prepare(http, values),
+      this._locals(values),
+    );
+    return Symbol.asyncIterator in result
+      ? this._named(result, values)
+      : this._namedOne(result, values);
+  }
+
+  /**
+   * The payloads of an operation, each with its language.
+   * @yields {GraphqlPayload} Each payload as it comes.
+   */
+  private async *_named(
+    payloads: AsyncIterable<GraphqlPayload>,
+    values: OperationValues,
+  ): AsyncGenerator<GraphqlPayload> {
+    for await (const payload of payloads) {
+      yield this._namedOne(payload, values);
+    }
+  }
+
+  /** A payload with `extensions.language` when it carries texts of the call's language. */
+  private _namedOne<P extends GraphqlPayload>(payload: P, values: OperationValues): P {
+    const language = graphqlLanguage.of(payload, values.language());
+    return language === undefined
+      ? payload
+      : { ...payload, extensions: { ...payload.extensions, language } };
+  }
+
+  /**
    * The correlation id and the trace context of the caller, in the operation's context; its
    * propagated fields (W3C baggage) only when the HTTP server trusts its callers, as its routes.
    */
@@ -429,6 +485,7 @@ class GraphqlWsImpl implements GraphqlWs {
     values: OperationValues,
   ): (ctx: HandlerContext) => void {
     return () => {
+      values.language = asl.bind(() => graphqlLanguage.read());
       const given = correlation.fromHeaders(values.callRequest.headers);
       if (given !== undefined) {
         asl.setCorrelationId(given);

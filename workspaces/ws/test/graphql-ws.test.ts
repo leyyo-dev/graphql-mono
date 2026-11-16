@@ -4,13 +4,16 @@ import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
 import {
   CALL_REQUEST,
+  callLanguage,
   config,
   Container,
   defineAslRules,
+  defineEnricher,
   Field,
   Input,
   Logger,
   Output,
+  PipelineSettings,
   provider,
   setFqn,
   type HandlerContext,
@@ -127,6 +130,14 @@ let port = 0;
 let endpoint: GraphqlWsEndpoint;
 let openEndpoint: GraphqlWsEndpoint;
 let closingEndpoint: GraphqlWsEndpoint;
+let tinyEndpoint: GraphqlWsEndpoint;
+let turkishEndpoint: GraphqlWsEndpoint;
+
+/** The language a caller middleware would read from the request, set for the operation. */
+const turkishDef = defineEnricher({ fqn: 'ws_test.Turkish', contexts: ['graphql'] });
+turkishDef.setCallback(() => {
+  callLanguage.set('tr');
+});
 const APP = 'https://app.test';
 
 /** A client of graphql-transport-ws, with the payload of its connection_init. */
@@ -206,6 +217,23 @@ beforeAll(async () => {
     }),
     { path: '/closing', closeTimeoutMs: 100 },
   );
+  // Takes no more than 64 bytes waiting to go out.
+  tinyEndpoint = graphqlWs.mount(
+    graphqlEngine.create({
+      resolvers: [TickResolver],
+      container: new Container({ classes: [TickResolver] }),
+    }),
+    { path: '/tiny', maxBufferedBytes: 64 },
+  );
+  // Its operations run in Turkish, as a caller middleware would set it.
+  turkishEndpoint = graphqlWs.mount(
+    graphqlEngine.create({
+      resolvers: [TickResolver],
+      container: new Container({ classes: [TickResolver] }),
+      pipeline: new PipelineSettings().use(turkishDef),
+    }),
+    { path: '/turkish' },
+  );
   const address = await http.listen();
   port = address.port;
   url = `ws://127.0.0.1:${String(address.port)}${endpoint.path}`;
@@ -216,6 +244,8 @@ afterAll(async () => {
   config.$testReset();
   await endpoint.close();
   await openEndpoint.close();
+  await tinyEndpoint.close();
+  await turkishEndpoint.close();
   await httpServer.close();
   httpServer.$testReset();
   provider.$testClear('http-server');
@@ -459,5 +489,53 @@ describe('[2.5] ends of an operation', () => {
     await closingEndpoint.close();
     assert.ok(performance.now() - startedAt < 2_000);
     await closed;
+  });
+});
+
+describe('[2.6] slow clients and languages', () => {
+  test('[2.6.1] past maxBufferedBytes the connection is closed with 1013 instead of buffering', async () => {
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${String(port)}${tinyEndpoint.path}`,
+      'graphql-transport-ws',
+    );
+    const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+      socket.once('close', (code, reason) => {
+        resolve({ code, reason: String(reason) });
+      });
+    });
+    socket.on('message', (data: Buffer) => {
+      const message = JSON.parse(data.toString('utf8')) as { type: string };
+      if (message.type === 'connection_ack') {
+        // Its answer (the headers of the upgrade) is longer than 64 bytes.
+        socket.send(
+          JSON.stringify({ id: '1', type: 'subscribe', payload: { query: '{ passed }' } }),
+        );
+      }
+    });
+    socket.once('open', () => {
+      socket.send(JSON.stringify({ type: 'connection_init' }));
+    });
+    testMatch.same(await closed, { code: 1013, reason: 'too much buffered' });
+  });
+
+  test('[2.6.2] a payload names the language of a call that set one in extensions.language', async () => {
+    const turkish = clientOf({}, {}, `ws://127.0.0.1:${String(port)}${turkishEndpoint.path}`);
+    testMatch.same(await all(turkish.iterate({ query: '{ whoami }' })), [
+      { data: { whoami: 'nobody' }, extensions: { language: 'tr' } },
+    ]);
+    const events = await all(turkish.iterate({ query: 'subscription { ticks(count: 2) { n } }' }));
+    testMatch.same(
+      events.map((e) => e.extensions),
+      [{ language: 'tr' }, { language: 'tr' }],
+    );
+    await turkish.dispose();
+    // A call without a language of its own names none; a hidden 5xx none either.
+    const plain = clientOf();
+    testMatch.same(await all(plain.iterate({ query: '{ whoami }' })), [
+      { data: { whoami: 'nobody' } },
+    ]);
+    const failed = await all(plain.iterate({ query: 'subscription { failing { n } }' }));
+    assert.equal(failed[1]?.extensions, undefined);
+    await plain.dispose();
   });
 });

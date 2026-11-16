@@ -1035,6 +1035,51 @@ describe('[6.9] subscriptions', () => {
     assert.equal(transport.signal.aborted, false);
     assert.equal(seen[0]?.aborted, true);
   });
+
+  test('[6.9.6] a source that fails after the client left is never an unhandled rejection', async () => {
+    @GraphqlResolver()
+    class FailingResolver {
+      @GraphqlQuery()
+      @Output('boolean')
+      isOpen(): boolean {
+        return true;
+      }
+
+      @GraphqlSubscription()
+      @Output(TickDto)
+      async *failing(_input: unknown, ctx: HandlerContext): AsyncIterable<TickDto> {
+        const signal = ctx.get(GRAPHQL_SIGNAL);
+        yield Object.assign(new TickDto(), { n: 1, label: 'first' });
+        await new Promise((resolve) => {
+          signal.addEventListener('abort', resolve, { once: true });
+        });
+        // The connection the source read from is gone with the operation.
+        throw new NotFoundError('the source is closed');
+      }
+    }
+    const runtime = graphqlEngine.create({
+      resolvers: [FailingResolver],
+      container: new Container({ classes: [FailingResolver] }),
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const events = (await runtime.subscribe({
+        query: 'subscription { failing { n } }',
+      })) as AsyncIterableIterator<unknown>;
+      assert.equal((await events.next()).done, false);
+      const pending = events.next();
+      await events.return?.();
+      testMatch.like(await pending, { done: true });
+      await testTool.settle(50);
+      assert.equal(unhandled.length, 0);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });
 
 describe('[6.10] @defer and @stream', () => {

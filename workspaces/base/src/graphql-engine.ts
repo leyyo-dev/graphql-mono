@@ -7,11 +7,9 @@ import {
   config,
   DeveloperError,
   durationLimits,
-  errorTexts,
   fieldGuard,
   HandlerContext,
   logger,
-  MultipleError,
   pipeline as globalPipeline,
   PipelineSettings,
   registry,
@@ -20,8 +18,6 @@ import {
   type AnyClass,
   type Container,
   type HandlerPlan,
-  type HandlerResult,
-  type ErrorItem,
   type Token,
   type TraceSpan,
 } from '@leyyo/core';
@@ -46,6 +42,7 @@ import {
   type SelectionSetNode,
 } from 'graphql';
 import { graphqlCall } from './graphql-call.ctx.ts';
+import { graphqlErrors } from './graphql-errors.ts';
 import { GRAPHQL_SIGNAL } from './graphql-signal.ts';
 import { GraphqlConfig } from './config/graphql.config.ts';
 import { IntrospectionOffError } from './introspection-off.error.ts';
@@ -178,36 +175,6 @@ async function* payloadsOf(
 ): AsyncGenerator<GraphqlPayload> {
   yield first;
   yield* later;
-}
-
-/** The items of a multiple error (one level), their messages in the call's language. */
-function localizedItems(error: BaseError, items: readonly ErrorItem[]): ErrorItem[] {
-  const leaves = error instanceof MultipleError ? error.leaves : [];
-  return items.map((item, index) => {
-    const leaf = leaves[index];
-    return leaf === undefined ? item : { ...item, message: errorTexts.localize(leaf) };
-  });
-}
-
-/**
- * A failed result as a GraphQL error: the public error, never a code. Its message (and the
- * items' of a multiple error) is in the call's language (`errorTexts.localize`); a 5xx keeps
- * its hidden message. Call it in the operation's context, where the middleware set the language.
- */
-function toGraphqlError(result: HandlerResult & { readonly ok: false }): GraphQLError {
-  const { name, message, params, items, correlation } = result.body;
-  const isHidden = result.status >= 500;
-  return new GraphQLError(isHidden ? message : errorTexts.localize(result.error), {
-    // Kept for the call's ends and its span; never answered.
-    cause: result.error,
-    extensions: {
-      name,
-      status: result.status,
-      params,
-      ...(items === undefined || isHidden ? {} : { items: localizedItems(result.error, items) }),
-      ...(correlation === undefined ? {} : { correlation }),
-    },
-  });
 }
 
 /**
@@ -413,7 +380,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     } catch (e) {
       const refused = toErrorResult(e, asl.correlationId);
       return {
-        errors: [refused.ok ? new GraphQLError('Internal error') : toGraphqlError(refused)],
+        errors: [refused.ok ? new GraphQLError('Internal error') : graphqlErrors.of(refused)],
       };
     }
     const kind = operation.operation;
@@ -554,7 +521,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     } else {
       log.debug('operation refused', result.error, fields);
     }
-    return { errors: [toGraphqlError(result)] };
+    return { errors: [graphqlErrors.of(result)] };
   }
 
   /**
@@ -712,7 +679,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           this._parents.one.set(ctx, source);
         });
         if (!result.ok) {
-          throw toGraphqlError(result);
+          throw graphqlErrors.of(result);
         }
         if (result.stream === undefined) {
           throw new DeveloperError('leyyo.graphql.subscription-not-iterable', {
@@ -740,7 +707,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           this._parents.one.set(ctx, source);
         });
         if (!result.ok) {
-          throw toGraphqlError(result);
+          throw graphqlErrors.of(result);
         }
         return result.body;
       });
@@ -829,7 +796,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       this._parents.many.set(ctx, batch.parents);
     });
     if (!result.ok) {
-      const error = toGraphqlError(result);
+      const error = graphqlErrors.of(result);
       batch.waiters.forEach((w) => {
         w.reject(error);
       });
@@ -850,7 +817,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       );
       logger.named(GraphqlRuntimeImpl).error('batch field failed', mistake, { context: CONTEXT });
       const failed = toErrorResult(mistake, asl.correlationId);
-      const error = failed.ok ? new GraphQLError('Internal error') : toGraphqlError(failed);
+      const error = failed.ok ? new GraphQLError('Internal error') : graphqlErrors.of(failed);
       batch.waiters.forEach((w) => {
         w.reject(error);
       });

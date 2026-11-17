@@ -1,0 +1,425 @@
+# Use cases
+
+The reasons behind the features of the GraphQL layer (`@leyyo/graphql`, `@leyyo/graphql-http`,
+`@leyyo/graphql-ws`), written down so the examples, the tutorials and the getting-started guide
+can tell the story behind each API. One section per feature: the situation, what a NestJS team does
+today, what Leyyo offers, and why it is shaped this way. The decisions themselves are in
+`design.md`.
+
+## Resolvers on the same DTOs, rules and middleware as REST (2026-11-06)
+
+**Situation.** A service already has a REST API with DTOs, validation rules, views and security
+middleware. The front end team now wants GraphQL for one screen that joins orders, customers and
+products. Nobody wants to describe the same shapes and rules a second time.
+
+**In NestJS.** `@nestjs/graphql` with code-first is mature and widely used. But its types are
+their own: `@ObjectType()`, `@InputType()` and `@Field(() => Int)` sit next to the
+class-validator decorators of the REST DTO, or on a copy of it, and guards, pipes and
+interceptors need `GqlExecutionContext` to work in both worlds. Apollo or Mercurius brings its own
+plugins and context on top.
+
+**What Leyyo offers.** A resolver method is what a route is in HTTP: the same `@Input` and
+`@Output` DTOs, the same rules, views and middleware, compiled by the same `compileHandler`. The
+schema is built from the DTOs; nothing is declared twice.
+
+```ts
+@GraphqlResolver()
+export class OrderResolver {
+  @GraphqlQuery()
+  @Input(PageQuery)
+  @Output(generic(HttpList, OrderDto))
+  orders(input: PageQuery): Promise<HttpList<OrderDto>> { ... }
+
+  @GraphqlMutation()
+  @Input(OrderCreateDto)
+  @Output(OrderDto)
+  createOrder(input: OrderCreateDto): Promise<OrderDto> { ... }
+}
+```
+
+**What it brings.**
+
+- One DTO serves REST, GraphQL and the OpenAPI document; a rule changed once changes everywhere.
+- `GraphqlHttpHost` next to `HttpServerHost` mounts every `@GraphqlResolver` at `/graphql` at
+  bootstrap; there is no module to configure.
+- Lists follow the same paging contract as REST (`PageQuery`, `HttpList` give
+  `limit`, `offset` and `{ items, pagination }`).
+- Every decorator carries the `Graphql` prefix, so a service that imports `@Query` (a field
+  source of `@leyyo/common-http`) for REST imports the GraphQL ones without a clash.
+
+**Why it is shaped this way.** graphql-js runs the schema; not Yoga, Mercurius or Apollo Server,
+whose plugins and contexts would repeat what the DI, middleware and call scope of `@leyyo/core`
+already do. Nest's GraphQL stays more mature and has the larger plugin ecosystem.
+
+## Schema names that never fail the build, generics included (2026-11-06)
+
+**Situation.** Two packages both have an `OrderDto`, and a service returns `Pair<CustomerDto>`
+and `HttpList<OrderDto>` from different queries. GraphQL names have no dots and no type
+parameters.
+
+**In NestJS.** Two classes with the same `@ObjectType` name clash at schema build. A generic
+result needs a hand-written factory function (`function Paginated<T>(classRef)`) that names each
+produced class by hand, and every team writes its own.
+
+**What Leyyo offers.** The schema builder names every type from its FQN and its type arguments:
+`shop.order.OrderDto` is `Order`, its input `OrderInput`, `Pair<CustomerDto>` is `CustomerPair`,
+`HttpList<OrderDto>` is `OrderHttpList`. A short name already taken gets a three-digit number
+(`Order001`); a generic of unnamed arguments is `Generics001`.
+
+**What it brings.**
+
+- Generic DTOs work in GraphQL as in REST, with no factory per generic.
+- A clash never stops the service; the FQN stays the identity.
+- Type names only have to be unique within one service's schema (see "One schema per service"
+  below).
+
+## The rules of a field written in the schema (2026-11-06)
+
+**Situation.** A front-end developer explores the schema in a GraphQL IDE and wants to know that
+`email` is checked as an email and `name` is 3 to 50 characters, before a request fails.
+
+**In NestJS.** `@Field({ description })` is written by hand, apart from the class-validator
+rules; the rules are invisible in the schema. Constraint directives (`@constraint`) come from
+community packages, and graphql-js does not print directives of a schema made in code.
+
+**What Leyyo offers.** The schema builder reads each field's JSON Schema from `@leyyo/doc` and
+writes it into the schema: the `@Description`, a line of the rules in words (`Length 3 to 50;
+Format email`), `@Deprecated` as the deprecation reason on fields and arguments, the default of a
+pipe as the default of an input (`limit: Int! = 20`), and the JSON Schema itself under
+`extensions.jsonSchema` for tools.
+
+**What it brings.**
+
+- Every rule that has a JSON Schema part shows in GraphQL with no extra work.
+- A pipe that changes the wire type (`ToJsonString` sends a record as text) gives the field that
+  scalar on that side, so the schema says what really travels.
+
+**Why it is shaped this way.** GraphQL checks none of these rules; the input pipeline does, as in
+REST. The schema only documents them.
+
+## Batch fields instead of DataLoader (2026-11-06)
+
+**Situation.** A query asks for fifty orders and the customer of each. Resolved one by one, that
+is fifty-one database calls (the N+1 problem).
+
+**In NestJS.** With Apollo the team writes a DataLoader per relation, creates it per request
+(request-scoped providers or the context factory) and calls `load(id)` in every field resolver.
+Mercurius has loaders built in and solves it as well; Apollo has none.
+
+**What Leyyo offers.** `@GraphqlField({ isBatch: true })` is called once for all the parents the
+operation asks the field of. The method reads them with `graphqlEngine.parentsOf(ctx)` and returns
+one result per parent, in their order.
+
+```ts
+@GraphqlResolver(OrderDto)
+export class OrderFieldsResolver {
+  @Inject(CustomerRepo) accessor customers!: CustomerRepo;
+
+  @GraphqlField({ isBatch: true })
+  @Output('CustomerDto[]')
+  async customer(_input: unknown, ctx: HandlerContext): Promise<CustomerDto[]> {
+    const parents = graphqlEngine.parentsOf(ctx) as OrderDto[];
+    const found = await this.customers.getMany(parents.map((p) => p.customerId));
+    const byId = new Map(found.map((c) => [c.id, c]));
+    return parents.map((p) => byId.get(p.customerId)!);
+  }
+}
+```
+
+**What it brings.**
+
+- N+1 is solved in the executor; no loader objects and no per-request wiring in user code.
+- The batch is one call of the plan: its middleware and checks run once per batch, not once per
+  parent. Calls with other arguments are batched apart.
+- A list of the wrong length is a developer error (`leyyo.graphql.batch-length`) with a fix in
+  its hint, never a silently shifted answer.
+- The entity resolvers of leyyo/entity-mono use it for every relation (`customerRecord`, one
+  `getMany` per operation).
+
+## Hidden fields answer `null` (2026-11-06, field resolvers 2026-11-14)
+
+**Situation.** `Order.internalNote` is visible to staff only (`@CanView`), and `costPrice` only in
+the admin view. The same `Order` type serves every caller.
+
+**In NestJS.** Field-level authorization is a field middleware or a guard per field, or
+graphql-shield, which answers an error for a refused field. A resolver on a hidden field still
+runs unless someone remembers to check.
+
+**What Leyyo offers.** One type per DTO with every field; a field the output pipeline may leave
+out (by view, `@Expose`, or by caller, `@CanView`, `@DenyView`) is nullable, and when it is left
+out it is `null`, with no error. A `@GraphqlField` named like such a field never runs for a caller
+who may not see it (a batch field leaves that parent out of the batch).
+
+**What it brings.**
+
+- A caller cannot tell a hidden field from an empty one, so the schema leaks nothing.
+- The same view and field rules as REST, with no second authorization model.
+- A resolver can never hand out what the output pipeline hides.
+
+**Why it is shaped this way.** Not a type per view: a view picked at run time would have fields
+its type lacks, and two types of one DTO share no fragments or field resolvers.
+
+## Middleware once per operation, `@Public` only when everything is public (2026-11-06)
+
+**Situation.** A query of fifty fields should authenticate once, not fifty times. And a public
+`shop` query must not open a private `ownerEmail` field below it.
+
+**In NestJS.** Global guards and interceptors run per resolver call; `@Public()` is a
+`SetMetadata` the team's own auth guard reads per resolver, and a query mixing public and private
+fields is handled field by field.
+
+**What Leyyo offers.** The app's middleware of the `graphql` context (enrichers, request checks,
+interceptors such as `@Timeout`) runs once around the whole operation; a resolver runs only its
+own class's and method's middleware, in a fork of the operation's context. The app's security
+middleware is left out only when every resolver the operation selects, in every fragment, is
+`@Public`.
+
+**What it brings.**
+
+- One authentication per operation, and claims written once are seen by every resolver.
+- `{ shop { ownerEmail } }` with a public `shop` and a private `ownerEmail` is checked; one private
+  resolver is enough.
+- What a resolver writes into its context stays in its fork; sibling fields running at once never
+  see each other's values (`graphqlEngine.parentOf(ctx)` is kept per call too).
+- An app check of the `input` stage is refused at `create` (`leyyo.graphql.app-input-check`): an
+  operation has no single input.
+
+## Limits on depth, fields, tokens and introspection (2026-11-06)
+
+**Situation.** A public GraphQL endpoint receives a query nested forty levels deep, or one with ten
+thousand aliases, or a megabyte of tokens. Each is cheap to send and expensive to run.
+
+**In NestJS.** Nothing is on by default. Teams add graphql-depth-limit and
+graphql-query-complexity as validation rules, and turn introspection off by hand per environment.
+GraphQL Yoga's armor plugins do this well, outside Nest's default setup.
+
+**What Leyyo offers.** `GraphqlConfig` (`GRAPHQL_*`) sets `maxDepth` (10), `maxFields` (500,
+fragments expanded, aliases counted), `maxTokens` (10 000, checked while parsing) and
+`introspection` (on only with `IS_LOCAL` or `DEPLOY_ENV=development`). A refused operation ends
+before any middleware or resolver, with `QueryTooDeepError`, `QueryTooLargeError` or
+`IntrospectionOffError` (400 over HTTP).
+
+**What it brings.**
+
+- Safe defaults on every service, with no package to add.
+- The config is read for every operation, so a change at run time counts at once.
+- A client's introspection query fits the depth limit (the schema's own fields count only against
+  `maxFields`), and each fragment is measured once, so a document of many spreads costs no more
+  than its size.
+
+## Errors by class, partial results and texts in the caller's language (2026-11-06)
+
+**Situation.** One field of a query fails with "order locked", another with a database outage.
+The front end must recognize the first, show a translated text, and see nothing of the second.
+
+**In NestJS.** An `HttpException` thrown in a resolver reaches the client as Apollo formats it,
+with `extensions.code` and, depending on the setup, the original response or stack; hiding 5xx
+details and translating messages are `formatError` work the team writes.
+
+**What Leyyo offers.** A failed call becomes a `GraphQLError` with
+`extensions: { name, status, params, correlation }`, never a code. A 5xx answers `Internal error`
+and `InternalError` only. Messages, and each item of a multiple error, are in the call's language,
+and the answer names it: `Content-Language` over HTTP, `extensions.language` over graphql-ws.
+
+**What it brings.**
+
+- The front end tells errors apart by their class name, as in REST.
+- A field with a resolver is nullable at its top, so its failure nulls only that field and the
+  rest of the answer stays.
+- No internal message leaves the service, also not through a subscription that fails after its
+  first event or through a WebSocket close reason.
+- Requests GraphQL cannot run (`OperationInvalidError`, `MutationOverGetError`, a wrong media
+  type) answer in the same envelope as the operations' errors.
+
+## Kebab-case values as GraphQL enums (2026-11-06)
+
+**Situation.** The platform's literals are kebab-case (`'in-progress'`, `'not-eq'`, `'2fa'`), but
+a GraphQL enum value must be a name.
+
+**In NestJS.** `registerEnumType` publishes the keys of a TypeScript enum; string literal unions
+are not supported, and resolvers deal with whatever the enum keys are.
+
+**What Leyyo offers.** `graphqlEnum.from(...)` names the values (`'in-progress'` → `IN_PROGRESS`,
+`'2fa'` → `_2FA`, `'SET NULL'` → `SET_NULL`), one to one, and `graphqlEnum.to(items, ...names)`
+maps names back, checked against the literal's `{Domain}Items`. graphql-js maps the values itself,
+so resolvers take and return `'in-progress'`.
+
+**What it brings.**
+
+- Literals work in GraphQL with no enum type written by hand and no casing in resolver code.
+- A value that is neither kebab-case nor a fixed outside form (`TR`, `always_on`) is refused at
+  schema build (`leyyo.graphql.enum.invalid-value`), and two forms giving one name are refused
+  too (`leyyo.graphql.enum.name-clash`).
+- The rule is written once in the design, so the front end converts back the same way.
+
+## GraphQL over HTTP on any server provider (2026-11-06, CSRF 2026-11-15)
+
+**Situation.** The service runs on Fastify today and may move to Express or plain `node:http`;
+the GraphQL endpoint should neither care nor open a CSRF hole.
+
+**In NestJS.** The Apollo and Mercurius drivers each bind to their platform (Mercurius to Fastify
+only). Apollo Server 4 has `csrfPrevention`, on by default, and that works well.
+
+**What Leyyo offers.** `graphqlHttp.mount(runtime, { path? })` adds `POST` and `GET` routes through
+`httpServer.addRoute`, so the endpoint runs on every provider of leyyo/server-mono and in
+`httpServer.dispatch` (the service's own bulk). It follows the GraphQL over HTTP spec:
+`application/graphql-response+json` with the status of the first error, `GET` for queries only
+(a mutation is 405 with `Allow: POST`), and a `POST` takes only `application/json` (415 otherwise),
+which a browser cannot send cross-site without a preflight.
+
+**What it brings.**
+
+- One endpoint whatever the server; moving from Fastify to Express changes nothing.
+- The correlation id, trace context and (from trusted callers only) W3C baggage are read as on
+  REST routes.
+- A client that asks only for `application/json` gets 200 for every operation, as older clients
+  expect.
+
+## `@defer` and `@stream`
+
+**Situation.** A product page shows the product at once and its reviews a second later. With one
+answer the page waits for the slowest field.
+
+**In NestJS.** Apollo Server supports incremental delivery only experimentally, behind a
+prerelease of graphql-js; Yoga supports it. Neither is set up by `@nestjs/graphql` for you.
+
+**What Leyyo offers.** The schema carries `@defer` and `@stream` (graphql-js 17). Over HTTP a
+client that accepts `multipart/mixed` gets the answer in parts (`deferSpec=20220824`); over
+graphql-ws each part is a message. A client that does not accept parts is told so instead of
+getting half an answer.
+
+**What it brings.**
+
+- Faster first paint for slow fields, without a second endpoint.
+- The `Content-Language` of an answer in parts is named only when the call set a language, as the
+  later parts are not known yet.
+
+**Why.** Only answers that come whole go through the gateway's bulk, so `@defer`, `@stream` and
+subscriptions never go there.
+
+## Subscriptions on the HTTP port, with credentials and limits (2026-11-06, buffers 2026-11-16)
+
+**Situation.** A dashboard subscribes to order updates from a browser. A browser cannot set an
+`Authorization` header on a WebSocket, clients read at different speeds, and a client that leaves
+must not keep a source waiting.
+
+**In NestJS.** `subscriptions: { 'graphql-ws': { onConnect } }` works; reading the token from the
+`connection_init` payload, checking `Origin`, limiting operations and buffers, and stopping a
+source when the client leaves are code the team writes, often against Apollo's PubSub.
+
+**What Leyyo offers.** `@GraphqlSubscription()` on an `async *` method; `graphqlWs.mount(runtime,
+options)` serves graphql-transport-ws on the HTTP server's port and path. The `connection_init`
+payload may set only the `credentialHeaders` (`['authorization']` by default) that the upgrade
+lacks, so `@Authenticate` and the caller middleware read them as headers.
+
+```ts
+@GraphqlSubscription()
+@Input(OrderWatchDto)
+@Output(OrderDto)
+async *orderChanged(input: OrderWatchDto, ctx: HandlerContext): AsyncIterable<OrderDto> {
+  const signal = ctx.get(GRAPHQL_SIGNAL);
+  while (!signal.aborted) {
+    yield await this.bus.next(input.orderId, { signal });
+  }
+}
+```
+
+**What it brings.**
+
+- Auth for browsers without a token in the URL, and a gateway's headers can never be overwritten
+  by the client.
+- `allowedOrigins` (same origin by default), `maxOperations` (100), `maxPayloadBytes` (1 MB),
+  `connectionInitWaitTimeoutMs` and `maxBufferedBytes` (4 MB; a slow reader is closed with 1013
+  instead of filling memory).
+- `GRAPHQL_SIGNAL` aborts when the subscription completes or the connection closes, so a source
+  that waits for events stops.
+- `close()` closes the connections with 1001 within `closeTimeoutMs`, so the application drains.
+
+## One schema per service, no federation (2026-11-06)
+
+**Situation.** A front end needs data of three services on one screen.
+
+**In NestJS.** Apollo Federation (or Mercurius gateway) composes subgraphs into one graph with
+`@key` and `_entities`; it is mature and powerful, and Leyyo has no counterpart on purpose.
+
+**What Leyyo offers.** Each service serves its own schema at `/{basic-name}/graphql` behind a
+gateway that only routes. A client that calls several services at once sends their GraphQL
+requests as entries of the gateway's bulk (`POST /bulk`); each entry goes through the same checks
+as a normal request.
+
+**What it brings.**
+
+- No federation directives, no composition step and nothing GraphQL-specific in the gateway.
+- Type names only need to be unique within one service.
+- Services never call each other through GraphQL; they use the HTTP contracts of
+  `@leyyo/common-http`.
+
+**Why it is shaped this way.** Only front ends call GraphQL. Federation pays off for one graph
+owned by many teams; the platform's front ends already batch through the bulk, and the cost of a
+composed graph (its gateway, its planner) is not needed. Teams that want one composed graph are
+better served by Nest with Federation today.
+
+## Entity resolvers in one line (built in leyyo/entity-mono 4.1.33)
+
+**Situation.** Every entity needs the same GraphQL queries and mutations: one, list, filter,
+pairs, create, replace, patch, remove, clone.
+
+**In NestJS.** Each resolver is written by hand, or generated by a CRUD package for REST only.
+
+**What Leyyo offers.** `@leyyo/entity-graphql` (in leyyo/entity-mono) serves them from the
+entity's repository, and a batch field per relation:
+
+```ts
+@GraphqlResolver(Product)
+export class ProductResolver extends EntityResolver(Product) {}
+```
+
+**What it brings.**
+
+- `product(id)`, `products`, `productsFilter`, `productPairs`, `createProduct`, ... with the same
+  rules as `EntityController` of REST.
+- Own fields go on the subclass; a standard one changes by overriding its method.
+
+## The SDL as a file (planned, todo [1])
+
+**Situation.** A front-end build or a schema registry wants `schema.graphql` as a file, without
+starting the service.
+
+**In NestJS.** Code-first writes `autoSchemaFile` when the application starts.
+
+**What Leyyo plans.** A command of leyyo/cli-mono (or a build step) that imports the package and
+writes the SDL from the schema builder; the CLI's manifest is read without running anything, so
+the SDL needs its own step. When it is built is to be decided by the first document that needs it.
+Not available yet.
+
+**What it will bring.**
+
+- The schema in version control and in reviews, next to the OpenAPI document.
+
+## An Angular GraphQL client with the enum translation (planned, todo [2])
+
+**Situation.** An Angular front end calls the GraphQL endpoints of several services and must see
+`'in-progress'`, not `IN_PROGRESS`, as everywhere else.
+
+**In NestJS.** The front end is outside Nest; Apollo Angular is the usual client, and enum names
+reach application code as they are.
+
+**What Leyyo plans.** A GraphQL client over Angular's `HttpClient` in the org's Angular library,
+so the bulk interceptor collects its requests like any other, with a link that walks each answer
+with the query and the schema and turns enum names back into values (and variables into names),
+by the same rule as `graphqlEnum`. Postponed until that library exists. Not available yet.
+
+**What it will bring.**
+
+- Application code sees the same literal values in GraphQL, REST and the types packages.
+- GraphQL requests batch through the gateway's bulk with no extra code.
+
+## At parity with NestJS
+
+Some features work about as well in Nest, natively or with a well-known package, and need no story
+of their own:
+
+- Code-first schema from classes and `@nestjs/graphql`'s code-first mode; Nest's is more mature.
+- Queries, mutations, field resolvers and subscriptions over graphql-ws.
+- Answering `application/json` to older clients and `GET` for queries.
+- A per-operation timeout (the app's `@Timeout`) and Nest's interceptors with rxjs `timeout`.

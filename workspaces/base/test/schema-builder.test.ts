@@ -20,7 +20,7 @@ import {
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { HttpList, PageQuery } from '@leyyo/common-http';
 import { Deprecated, Description } from '@leyyo/doc';
-import { printSchema } from 'graphql';
+import { printSchema, type GraphQLUnionType } from 'graphql';
 import {
   GraphqlField,
   GraphqlMutation,
@@ -486,5 +486,41 @@ describe('[5.3] mistakes', () => {
     const error = testTool.errorOf(() => schemaBuilder.build([MutationOnlyResolver]));
     assert.ok(error instanceof DeveloperError);
     assert.equal(error.code, 'leyyo.graphql.no-query');
+  });
+});
+
+describe('[5.7] unions', () => {
+  test('[5.7.1] a union of object types told apart is a GraphQL union in answers', () => {
+    class CarDto {
+      @Field("'car'") type = 'car' as const;
+      @Field('string') model!: string;
+    }
+    setFqn(CarDto, 'shop.Car');
+    class TruckDto {
+      @Field("'truck'") type = 'truck' as const;
+      @Field('number') load!: number;
+    }
+    setFqn(TruckDto, 'shop.Truck');
+    class GarageDto {
+      @Field('shop.Car | shop.Truck') vehicle!: CarDto | TruckDto;
+    }
+    setFqn(GarageDto, 'shop.Garage');
+
+    @GraphqlResolver()
+    class GarageResolver {
+      @GraphqlQuery() @Output(GarageDto) garage(): undefined {
+        return undefined;
+      }
+    }
+
+    const schema = schemaBuilder.build([GarageResolver]);
+    const text = printSchema(schema);
+    assert.ok(text.includes('union CarOrTruck = Car | Truck'));
+    assert.ok(text.includes('vehicle: CarOrTruck!'));
+    const union = schema.getType('CarOrTruck') as GraphQLUnionType;
+    const resolve = (value: unknown): unknown =>
+      union.resolveType?.(value, undefined, undefined as never, union);
+    assert.equal(resolve({ type: 'truck', load: 1 }), 'Truck');
+    assert.equal(resolve(Object.assign(new CarDto(), { model: 'm' })), 'Car');
   });
 });

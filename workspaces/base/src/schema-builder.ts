@@ -11,6 +11,8 @@ import {
   substituteType,
   toNode,
   unionType,
+  variants,
+  type VariantDiscriminator,
   type AnyClass,
   type FieldSpec,
   type TypeNode,
@@ -30,6 +32,7 @@ import {
   GraphQLSchema,
   GraphQLStreamDirective,
   GraphQLString,
+  GraphQLUnionType,
   specifiedDirectives,
   type GraphQLFieldConfig,
   type GraphQLFieldConfigArgumentMap,
@@ -427,12 +430,17 @@ class SchemaBuild {
   private _type(node: TypeNode, direction: Direction): GraphQLType {
     if (node.kind === 'union' && node.items.some(isUndefined)) {
       const present = node.items.filter((i) => !isUndefined(i));
-      return this._bare(unionType(...present), direction);
+      // The union keeps its own node, so a field's own discriminator is found by it.
+      return this._bare(unionType(...present), direction, node);
     }
     return new GraphQLNonNull(this._bare(node, direction));
   }
 
-  private _bare(node: TypeNode, direction: Direction): GraphQLNamedType | GraphQLList<GraphQLType> {
+  private _bare(
+    node: TypeNode,
+    direction: Direction,
+    original: TypeNode = node,
+  ): GraphQLNamedType | GraphQLList<GraphQLType> {
     switch (node.kind) {
       case 'array':
         return new GraphQLList(this._type(node.item, direction));
@@ -440,17 +448,68 @@ class SchemaBuild {
         return this._ref(node, direction);
       case 'literal':
         return this._literalScalar([node.value]);
-      case 'union':
+      case 'union': {
         if (this._isId(node.items)) {
           return GraphQLID;
+        }
+        // A union of object types told apart (`variants` of `@leyyo/core`) is a GraphQL union in
+        // answers; input has no unions in GraphQL, so it stays JSON there.
+        const discriminator =
+          direction === 'output' ? variants.discriminatorOf(original) : undefined;
+        if (discriminator !== undefined) {
+          return this._union(discriminator);
         }
         return node.items.every((i) => i.kind === 'literal')
           ? this._literalScalar(node.items.map((i) => i.value))
           : JSON_SCALAR;
+      }
       case 'tuple':
       case 'intersection':
         return JSON_SCALAR;
     }
+  }
+
+  /**
+   * The GraphQL union of members told apart: an instance names its type by its class, a plain
+   * value by the field or the key of the discriminator.
+   */
+  private _union(discriminator: VariantDiscriminator): GraphQLUnionType {
+    const members = [
+      ...new Set(
+        discriminator.by === 'field' ? discriminator.members.values() : discriminator.keys.values(),
+      ),
+    ].flatMap((m) => {
+      const cls = m.kind === 'ref' ? (classOfNode(m) as AnyClass | undefined) : undefined;
+      return cls === undefined || m.kind !== 'ref' ? [] : [{ node: m, cls }];
+    });
+    const types = members.map((m) => this._class(m.cls, m.node, 'output') as GraphQLObjectType);
+    const key = `union:${types.map((t) => t.name).join('|')}:${discriminator.by === 'field' ? discriminator.field : 'keys'}`;
+    const known = this._types.get(key);
+    if (known !== undefined) {
+      return known as GraphQLUnionType;
+    }
+    const typeOf = (value: unknown): string | undefined => {
+      const index = members.findIndex((m) => value instanceof m.cls);
+      if (index >= 0) {
+        return types[index]?.name;
+      }
+      if (typeof value !== 'object' || value === null) {
+        return undefined;
+      }
+      const record = value as Record<string, unknown>;
+      const member =
+        discriminator.by === 'field'
+          ? discriminator.members.get(record[discriminator.field] as string | number)
+          : [...discriminator.keys].find(([k]) => k in record)?.[1];
+      return types[members.findIndex((m) => m.node === member)]?.name;
+    };
+    const type = new GraphQLUnionType({
+      name: this._name(types.map((t) => t.name).join('Or')),
+      types,
+      resolveType: typeOf,
+    });
+    this._types.set(key, type);
+    return type;
   }
 
   /** Whether a union is an id: a text or an integer (`text | integer`, as `EntityId` is sent). */

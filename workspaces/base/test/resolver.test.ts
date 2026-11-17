@@ -137,7 +137,7 @@ describe('[4.1] resolver methods', () => {
       }
 
       @GraphqlField({ name: 'size' })
-      @Output('integer')
+      @Output('leyyo.core.Integer')
       count(): number {
         return 0;
       }

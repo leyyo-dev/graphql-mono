@@ -23,6 +23,10 @@ export const graphqlCall = defineAslRules<GraphqlCallFields>('leyyo.graphql.Grap
     kinds: ['graphql'],
     attribute: 'graphql.operation.type',
   },
-  operationName: { type: 'text', kinds: ['graphql'], attribute: 'graphql.operation.name' },
-  field: { type: 'text', kinds: ['graphql'] },
+  operationName: {
+    type: 'leyyo.core.PlainText',
+    kinds: ['graphql'],
+    attribute: 'graphql.operation.name',
+  },
+  field: { type: 'leyyo.core.PlainText', kinds: ['graphql'] },
 });

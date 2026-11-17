@@ -148,7 +148,7 @@ caller; its field is `null` too.
 ```ts
 class EmployeeDto {
   @Field('text') name!: string;
-  @CanView({ role: ['hr'] }) @Field('integer | undefined') bonus?: number;
+  @CanView({ role: ['hr'] }) @Field('leyyo.core.Integer | undefined') bonus?: number;
 }
 
 @GraphqlResolver(EmployeeDto)

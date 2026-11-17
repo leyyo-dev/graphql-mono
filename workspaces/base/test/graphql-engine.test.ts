@@ -100,7 +100,7 @@ const inputCheckDef = defineCheck({
 inputCheckDef.setCallback(() => true);
 
 class TaskDto {
-  @Field('integer') id!: number;
+  @Field('leyyo.core.Integer') id!: number;
   @Field('engine_test.TaskStatus') status!: TaskStatus;
   @Field('date') dueAt!: Date;
 }
@@ -130,7 +130,7 @@ class MemoResolver {
 }
 
 class ProjectDto {
-  @Field('integer') id!: number;
+  @Field('leyyo.core.Integer') id!: number;
 }
 setFqn(ProjectDto, 'engine_test.ProjectDto');
 
@@ -203,7 +203,7 @@ class ProjectResolver {
 }
 
 class TaskIdDto {
-  @Field('integer') id!: number;
+  @Field('leyyo.core.Integer') id!: number;
 }
 setFqn(TaskIdDto, 'engine_test.TaskIdDto');
 
@@ -274,7 +274,7 @@ class TaskResolver {
 
   @GraphqlMutation()
   @Input(TaskIdDto)
-  @Output('integer')
+  @Output('leyyo.core.Integer')
   closeTask(input: TaskIdDto): number {
     return input.id;
   }
@@ -289,7 +289,7 @@ class TaskResolver {
 }
 
 class ShopDto {
-  @Field('integer') id!: number;
+  @Field('leyyo.core.Integer') id!: number;
 }
 setFqn(ShopDto, 'engine_test.ShopDto');
 
@@ -729,19 +729,19 @@ class TallyResolver {
   @Inject(Tally) accessor tally!: Tally;
 
   @GraphqlQuery()
-  @Output('integer')
+  @Output('leyyo.core.Integer')
   first(): number {
     return this.tally.id;
   }
 
   @GraphqlQuery()
-  @Output('integer')
+  @Output('leyyo.core.Integer')
   second(): number {
     return this.tally.id;
   }
 
   @GraphqlQuery()
-  @Output('integer')
+  @Output('leyyo.core.Integer')
   broken(): number {
     if (this.tally.id > 0) {
       throw new ForbiddenError();
@@ -843,26 +843,26 @@ describe('[6.8] traces of an operation', () => {
 });
 
 class TickDto {
-  @Field('integer') n!: number;
-  @Field('text') label!: string;
+  @Field('leyyo.core.Integer') n!: number;
+  @Field('leyyo.core.PlainText') label!: string;
 }
 setFqn(TickDto, 'engine_test.TickDto');
 
 class TickInput {
-  @Field('integer') count!: number;
+  @Field('leyyo.core.Integer') count!: number;
 }
 setFqn(TickInput, 'engine_test.TickInput');
 
 @GraphqlResolver()
 class TickResolver {
   @GraphqlQuery()
-  @Output('text')
+  @Output('leyyo.core.PlainText')
   ping(): string {
     return 'pong';
   }
 
   @GraphqlQuery()
-  @Output('text')
+  @Output('leyyo.core.PlainText')
   async slow(): Promise<string> {
     await testTool.settle(10);
     return 'late';
@@ -1109,10 +1109,10 @@ describe('[6.10] @defer and @stream', () => {
 });
 
 class EmployeeDto {
-  @Field('text') name!: string;
-  @CanView({ role: ['hr'] }) @Field('integer | undefined') salary?: number;
-  @CanView({ role: ['hr'] }) @Field('integer | undefined') bonus?: number;
-  @DenyView({ role: ['intern'] }) @Field('text | undefined') rank?: string;
+  @Field('leyyo.core.PlainText') name!: string;
+  @CanView({ role: ['hr'] }) @Field('leyyo.core.Integer | undefined') salary?: number;
+  @CanView({ role: ['hr'] }) @Field('leyyo.core.Integer | undefined') bonus?: number;
+  @DenyView({ role: ['intern'] }) @Field('leyyo.core.PlainText | undefined') rank?: string;
 }
 setFqn(EmployeeDto, 'engine_test.EmployeeDto');
 
@@ -1130,7 +1130,7 @@ class EmployeeResolver {
   }
 
   @GraphqlField()
-  @Output('integer')
+  @Output('leyyo.core.Integer')
   bonus(_input: unknown, ctx: HandlerContext): number {
     const employee = graphqlEngine.parentOf(ctx) as EmployeeDto;
     resolved.push(`bonus ${employee.name}`);
@@ -1138,7 +1138,7 @@ class EmployeeResolver {
   }
 
   @GraphqlField({ isBatch: true })
-  @Output('text[]')
+  @Output('leyyo.core.PlainText[]')
   rank(_input: unknown, ctx: HandlerContext): string[] {
     const employees = graphqlEngine.parentsOf(ctx) as EmployeeDto[];
     resolved.push(`rank ${String(employees.length)}`);

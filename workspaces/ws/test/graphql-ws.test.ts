@@ -33,18 +33,18 @@ import { createClient, type Client } from 'graphql-ws';
 import WebSocket from 'ws';
 
 class TickDto {
-  @Field('integer') n!: number;
+  @Field('leyyo.core.Integer') n!: number;
 }
 setFqn(TickDto, 'ws_test.TickDto');
 
 class TickInput {
-  @Field('integer') count!: number;
+  @Field('leyyo.core.Integer') count!: number;
 }
 setFqn(TickInput, 'ws_test.TickInput');
 
 /** A propagated context field, as a service declares one. */
 const tickTenant = defineAslRules<{ tenantId: string }>('ws_test.Tenant', {
-  tenantId: { type: 'text', propagate: true },
+  tenantId: { type: 'leyyo.core.PlainText', propagate: true },
 });
 
 /** Whether the endless subscription was stopped after its client left. */
@@ -55,26 +55,26 @@ const waiting: { signal?: AbortSignal } = {};
 @GraphqlResolver()
 class TickResolver {
   @GraphqlQuery()
-  @Output('text')
+  @Output('leyyo.core.PlainText')
   whoami(_input: unknown, ctx: HandlerContext): string {
     return ctx.get(CALL_REQUEST).headers['authorization'] ?? 'nobody';
   }
 
   @GraphqlQuery()
-  @Output('text')
+  @Output('leyyo.core.PlainText')
   passed(_input: unknown, ctx: HandlerContext): string {
     const { headers } = ctx.get(CALL_REQUEST);
     return JSON.stringify([headers['cookie'], headers['x-forwarded-for'], headers['host']]);
   }
 
   @GraphqlQuery()
-  @Output('text')
+  @Output('leyyo.core.PlainText')
   tenant(): string {
     return tickTenant.tenantId ?? 'none';
   }
 
   @GraphqlQuery()
-  @Output('text')
+  @Output('leyyo.core.PlainText')
   async later(): Promise<string> {
     await testTool.settle(5);
     return 'late';

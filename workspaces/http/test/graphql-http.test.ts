@@ -40,13 +40,13 @@ import {
 } from '@leyyo/server';
 
 class NoteIdDto {
-  @Field('integer') id!: number;
+  @Field('leyyo.core.Integer') id!: number;
 }
 setFqn(NoteIdDto, 'http_test.NoteIdDto');
 
 /** A propagated context field, as a service declares one. */
 const noteTenant = defineAslRules<{ tenantId: string }>('http_test.Tenant', {
-  tenantId: { type: 'text', propagate: true },
+  tenantId: { type: 'leyyo.core.PlainText', propagate: true },
 });
 
 const seenAgents: (string | undefined)[] = [];
@@ -86,7 +86,7 @@ class NoteResolver {
 
   @GraphqlMutation()
   @Input(NoteIdDto)
-  @Output('integer')
+  @Output('leyyo.core.Integer')
   removeNote(input: NoteIdDto): number {
     return input.id;
   }

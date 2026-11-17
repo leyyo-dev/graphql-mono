@@ -41,7 +41,7 @@ class CustomerDto {
 setFqn(CustomerDto, 'shop.order.CustomerDto');
 
 class OrderDto {
-  @Field('integer') id!: number;
+  @Field('leyyo.core.Integer') id!: number;
   @Field('shop.order.OrderStatus') status!: OrderStatus;
   @Field('number | undefined') total?: number;
   @Field('date') createdAt!: Date;
@@ -54,7 +54,7 @@ setFqn(OrderDto, 'shop.order.OrderDto');
 
 class OrderFilterDto {
   @Field('shop.order.OrderStatus | undefined') status?: OrderStatus;
-  @Field('integer') limit!: number;
+  @Field('leyyo.core.Integer') limit!: number;
 }
 setFqn(OrderFilterDto, 'shop.order.OrderFilterDto');
 
@@ -66,7 +66,7 @@ setFqn(SaveOrderDto, 'shop.order.SaveOrderDto');
 @Dto({ params: ['T'] })
 class PageDto<T> {
   @Field('T[]') items!: T[];
-  @Field('integer') total!: number;
+  @Field('leyyo.core.Integer') total!: number;
 }
 setFqn(PageDto, 'shop.common.PageDto');
 
@@ -166,8 +166,8 @@ describe('[5.1] schema', () => {
   });
   test('[5.1.8] makes an id of text or integer the ID scalar', () => {
     class KeyDto {
-      @Field('text | integer') id!: string | number;
-      @Field('string | integer | undefined') parentId?: string | number;
+      @Field('leyyo.core.PlainText | leyyo.core.Integer') id!: string | number;
+      @Field('string | leyyo.core.Integer | undefined') parentId?: string | number;
     }
     setFqn(KeyDto, 'shop.KeyDto');
 
@@ -326,7 +326,7 @@ describe('[5.4] views and field access', () => {
     class NoteDto {
       @Field('string') title!: string;
       @Expose(NoteView, 'admin') @Field('string') audit!: string;
-      @Field('integer') salary!: number;
+      @Field('leyyo.core.Integer') salary!: number;
     }
     setFqn(NoteDto, 'schema_test.NoteDto');
     // A security package would answer from its field rules; here only salary may be hidden.

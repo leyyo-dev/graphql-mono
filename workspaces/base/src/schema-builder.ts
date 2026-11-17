@@ -456,11 +456,11 @@ class SchemaBuild {
   /** Whether a union is an id: a text or an integer (`text | integer`, as `EntityId` is sent). */
   private _isId(items: readonly TypeNode[]): boolean {
     const names = new Set(items.map((i) => (i.kind === 'ref' ? i.name : '')));
-    const isText = names.has('text') || names.has('string');
+    const isText = names.has('leyyo.core.PlainText') || names.has('string');
     return (
       isText &&
-      names.has('integer') &&
-      [...names].every((n) => ['text', 'string', 'integer'].includes(n))
+      names.has('leyyo.core.Integer') &&
+      [...names].every((n) => ['leyyo.core.PlainText', 'string', 'leyyo.core.Integer'].includes(n))
     );
   }
 

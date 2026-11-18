@@ -7,6 +7,8 @@ export {
   graphqlEngine,
   type GraphqlEngine,
   type GraphqlEngineOptions,
+  type GraphqlExtensionTools,
+  type GraphqlSchemaExtension,
   type GraphqlLocal,
   type GraphqlPayload,
   type GraphqlRequest,
@@ -14,6 +16,7 @@ export {
 } from './graphql-engine.ts';
 export { graphqlEnum, type GraphqlEnum } from './graphql-enum.ts';
 export { graphqlErrors, type GraphqlErrors } from './graphql-errors.ts';
+export { graphqlScalars, type GraphqlScalars } from './graphql-scalars.ts';
 export {
   graphqlLanguage,
   type GraphqlCallLanguage,
@@ -27,12 +30,19 @@ export {
   GraphqlResolver,
   resolverClasses,
   resolversOf,
+  resolverTypeOf,
   type GraphqlEndpoint,
   type GraphqlFieldOptions,
   type GraphqlOperationKind,
   type GraphqlOperationOptions,
 } from './resolver.ts';
-export { schemaBuilder, type SchemaBuilder, type SchemaBuildOptions } from './schema-builder.ts';
+export {
+  originOf,
+  schemaBuilder,
+  type GraphqlOrigin,
+  type SchemaBuilder,
+  type SchemaBuildOptions,
+} from './schema-builder.ts';
 export { IntrospectionOffError } from './introspection-off.error.ts';
 export { MutationOverGetError } from './mutation-over-get.error.ts';
 export { OperationInvalidError } from './operation-invalid.error.ts';

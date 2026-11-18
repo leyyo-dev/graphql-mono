@@ -1,0 +1,57 @@
+{
+  "name": "@leyyo/graphql-federation-compose",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Checks the subgraph SDL of @leyyo/graphql-federation against Apollo Federation 2's composition, in-process; private, never published",
+  "keywords": [
+    "leyyo",
+    "graphql",
+    "federation",
+    "testing",
+    "typescript",
+    "x-be-component",
+    "x-mr-child"
+  ],
+  "homepage": "https://github.com/leyyonet/graphql-mono#readme",
+  "bugs": {
+    "url": "https://github.com/leyyonet/graphql-mono/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leyyonet/graphql-mono.git",
+    "directory": "workspaces/federation-compose"
+  },
+  "license": "ISC",
+  "author": {
+    "name": "Mustafa Yelmer"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --check .",
+    "format:fix": "prettier --write .",
+    "test:fix": "vitest run --update",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run x:type && npm run lint && npm run format && npm run test",
+    "fix": "npm run format:fix && npm run lint:fix",
+    "x:type": "tsc --noEmit",
+    "clean": "rimraf dist",
+    "clean:all": "rimraf dist"
+  },
+  "devDependencies": {
+    "@apollo/composition": "^2.14.4",
+    "@leyyo/core": "^2.0.0",
+    "@leyyo/graphql": "*",
+    "@leyyo/graphql-federation": "*",
+    "@leyyo/test-velo": "^2.0.13",
+    "graphql": "^16.15.0",
+    "vitest": "^5.0.5"
+  }
+}

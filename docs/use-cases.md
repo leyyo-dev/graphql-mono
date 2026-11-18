@@ -71,7 +71,7 @@ produced class by hand, and every team writes its own.
 - Generic DTOs work in GraphQL as in REST, with no factory per generic.
 - A clash never stops the service; the FQN stays the identity.
 - Type names only have to be unique within one service's schema (see "One schema per service"
-  below).
+  below); a subgraph's names are those of its SDL.
 
 ## The rules of a field written in the schema (2026-11-06)
 
@@ -335,29 +335,95 @@ async *orderChanged(input: OrderWatchDto, ctx: HandlerContext): AsyncIterable<Or
   that waits for events stops.
 - `close()` closes the connections with 1001 within `closeTimeoutMs`, so the application drains.
 
-## One schema per service, no federation (2026-11-06)
+## One schema per service, federation opt-in (2026-11-06, federation 2026-11-19)
 
 **Situation.** A front end needs data of three services on one screen.
 
 **In NestJS.** Apollo Federation (or Mercurius gateway) composes subgraphs into one graph with
-`@key` and `_entities`; it is mature and powerful, and Leyyo has no counterpart on purpose.
+`@key` and `_entities`; it is mature and powerful.
 
-**What Leyyo offers.** Each service serves its own schema at `/{basic-name}/graphql` behind a
-gateway that only routes. A client that calls several services at once sends their GraphQL
-requests as entries of the gateway's bulk (`POST /bulk`); each entry goes through the same checks
-as a normal request.
+**What Leyyo offers.** By default each service serves its own schema at `/{basic-name}/graphql`
+behind a gateway that only routes. A client that calls several services at once sends their
+GraphQL requests as entries of the gateway's bulk (`POST /bulk`); each entry goes through the same
+checks as a normal request. A service that should be part of one composed graph installs
+`@leyyo/graphql-federation` (see "A subgraph of Apollo Federation 2" below).
 
 **What it brings.**
 
-- No federation directives, no composition step and nothing GraphQL-specific in the gateway.
-- Type names only need to be unique within one service.
+- Without federation: no federation directives, no composition step and nothing
+  GraphQL-specific in the gateway; type names only need to be unique within one service.
 - Services never call each other through GraphQL; they use the HTTP contracts of
   `@leyyo/common-http`.
 
 **Why it is shaped this way.** Only front ends call GraphQL. Federation pays off for one graph
-owned by many teams; the platform's front ends already batch through the bulk, and the cost of a
-composed graph (its gateway, its planner) is not needed. Teams that want one composed graph are
-better served by Nest with Federation today.
+owned by many teams; the platform's front ends already batch through the bulk, so it stays a
+package a service opts into, and Leyyo builds no router of its own.
+
+## A subgraph of Apollo Federation 2 (2026-11-19, todo [7])
+
+**Situation.** Velo's web shop wants one graph: the catalog service owns the bikes, the rental
+fleet prices them by their weight, the people service owns the riders. The chain runs Apollo
+Router (or WunderGraph Cosmo, Hive Gateway) and each service should join as a subgraph.
+
+**In NestJS.** `@nestjs/graphql` with the Apollo federation driver: `@Directive('@key(fields:
+"id")')` as a string on the class, `@ResolveReference()` on a method, and `buildSubgraphSchema`
+underneath; the reference resolver bypasses the guards and pipes a route would run unless they
+are wired again.
+
+**What Leyyo offers.** `@leyyo/graphql-federation`: `graphqlFederation.enable()` adds
+`_service { sdl }` and `_entities(representations:)` to every runtime; the entity and its key come
+from a reference resolver on its `@GraphqlResolver(Type)`, the directives from typed decorators.
+
+```ts
+@GraphqlResolver(BikeDto)
+class BikeResolver {
+  @GraphqlReference() @Input(BikeKeyDto) @Output(BikeKeyDto) // @key(fields: "id")
+  bike(input: BikeKeyDto): BikeKeyDto {
+    return input;
+  }
+
+  @GraphqlField() @GraphqlRequires('weightGrams') @Output('number')
+  dayRate(_input: unknown, ctx: HandlerContext): number { ... }
+}
+```
+
+**What it brings.**
+
+- The reference resolver runs like any resolver: the input pipeline casts the key fields, its
+  middleware and the output pipeline run, and the router's token passes the app's security; the
+  user's token the router forwards reaches the call context.
+- `@GraphqlShareable`, `@GraphqlExternal`, `@GraphqlRequires`, `@GraphqlProvides`,
+  `@GraphqlInaccessible`, `@GraphqlTag` and `@GraphqlKey` are decorators, not directive strings;
+  a key naming a field the type lacks fails at the start.
+- `graphqlFederation.sdl()` gives the subgraph SDL without starting the service, for the
+  registry; a test composes Velo's subgraphs with Apollo's composition in-process.
+
+**Why it is shaped this way.** Federation is a router's business; the subgraph side is only two
+root fields and some directives, so it is an optional package over a hook of the engine, and the
+base stays as it was for services without it.
+
+## Scalars from formats: `Int` only where it fits (2026-11-19, todo [8])
+
+**Situation.** A Velo branch's ledger counts past 2⁵³, a bike's odometer in metres passes
+2,147,483,647, a battery level is 0 to 100, and a staff address is an e-mail.
+
+**In NestJS.** `@Field(() => Int)` is chosen by hand for each field; a number field defaults to
+`Float`, an `Int` above 32 bits fails in the answer, a `bigint` needs a custom scalar, and an
+e-mail is a plain `String` unless a scalar package is added.
+
+**What Leyyo offers.** The scalar follows the field's format and its limits: `Int` only when the
+limits fit 32 bits (`Integer<{ min: 0, max: 100 }>`, `Port`), `Float` within 2^53, `Long` (a
+decimal text) above or without limits and for every `bigint`; `date` is `DateTime`; a format with
+a scalar of its own is that scalar (`scalar Email @specifiedBy(url: ...)`).
+
+**What it brings.**
+
+- No answer fails because a counter outgrew 32 bits; no client rounds a large id.
+- The scalar says what the value is, with the URL of its specification.
+- `graphqlScalars.typeOf` reads a scalar back for code made from an SDL.
+
+**Why it is shaped this way.** GraphQL's `Int` is 32-bit while JavaScript numbers are doubles;
+the limits are already on the format, so the scalar is derived instead of written again.
 
 ## Entity resolvers in one line (built in leyyo/entity-mono 4.1.33)
 
@@ -380,21 +446,33 @@ export class ProductResolver extends EntityResolver(Product) {}
   rules as `EntityController` of REST.
 - Own fields go on the subclass; a standard one changes by overriding its method.
 
-## The SDL as a file (planned, todo [1])
+## The SDL as a file (2026-11-19, built in leyyo/cli-mono)
 
-**Situation.** A front-end build or a schema registry wants `schema.graphql` as a file, without
-starting the service.
+**Situation.** The Velo web shop's catalog service is a subgraph of the chain's federated graph:
+CI publishes its schema to the registry with `rover subgraph publish --schema` (or Cosmo's
+`wgc`), which wants `schema.graphql` as a file, without starting the service.
 
-**In NestJS.** Code-first writes `autoSchemaFile` when the application starts.
+**In NestJS.** Code-first writes `autoSchemaFile` when the application starts, so CI has to boot
+the application (and whatever it connects to) to get the file.
 
-**What Leyyo plans.** A command of leyyo/cli-mono (or a build step) that imports the package and
-writes the SDL from the schema builder; the CLI's manifest is read without running anything, so
-the SDL needs its own step. When it is built is to be decided by the first document that needs it.
-Not available yet.
+**What Leyyo offers.** A build step of `@leyyo/build`, after the manifest:
 
-**What it will bring.**
+```bash
+... && leyyo-build manifest && leyyo-build schema
+```
 
-- The schema in version control and in reviews, next to the OpenAPI document.
+It imports the built package (`dist/index.js`, which registers the resolvers and starts nothing;
+`main.ts` starts the service) in a Node.js process of its own and writes the output of
+`schemaBuilder` over its `@GraphqlResolver` classes to `dist/schema.graphql`.
+
+**What it brings.**
+
+- The schema ships with every build, for the registry, for code generators of front ends, in
+  version control and in reviews, next to the OpenAPI document.
+- No server, no database and no environment of the service are needed in CI.
+- The file is the schema the engine serves by default, from the same decorators.
+- With `@leyyo/graphql-federation` the file is to be the subgraph SDL with its directives,
+  `graphqlFederation.sdl()` (planned: the step calls it once leyyo/cli-mono wires it).
 
 ## An Angular GraphQL client with the enum translation (planned, todo [2])
 

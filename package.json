@@ -24,7 +24,9 @@
   "workspaces": [
     "workspaces/base",
     "workspaces/http",
-    "workspaces/ws"
+    "workspaces/ws",
+    "workspaces/federation",
+    "workspaces/federation-compose"
   ],
   "engines": {
     "node": ">=26"

@@ -44,6 +44,7 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { HttpList, PageQuery } from '@leyyo/common-http';
 import { CanView, DenyView, fieldAccess } from '@leyyo/security';
 import { printSchema, type GraphQLError } from 'graphql';
+import { veloPeople } from '@leyyo/test-velo';
 import {
   GRAPHQL_SIGNAL,
   graphqlCall,
@@ -357,7 +358,7 @@ describe('[6.1] operations', () => {
 
   test('[6.1.2] runs a mutation with its arguments through the input pipeline', async () => {
     const result = await runtime().execute({
-      query: 'mutation Close($id: Int!) { closeTask(id: $id) }',
+      query: 'mutation Close($id: Float!) { closeTask(id: $id) }',
       variables: { id: 7 },
     });
     testMatch.same(result.data, { closeTask: 7 });
@@ -1213,12 +1214,64 @@ describe('[6.11] field rules of @leyyo/security', () => {
         [
           'type Employee {',
           '  name: String!',
-          '  salary: Int',
-          '  bonus: Int',
+          '  salary: Float',
+          '  bonus: Float',
           '  rank: String',
           '}',
         ].join('\n'),
       ),
     );
+  });
+});
+
+describe('[6.12] scalars on the wire', () => {
+  // Velo: a branch ledger counts past 2^53; its clerk is a person of the dictionary.
+  class LedgerKeyDto {
+    @Field('bigint') number!: bigint;
+  }
+  setFqn(LedgerKeyDto, 'velo.branches.LedgerKey');
+
+  class LedgerEntryDto {
+    @Field('bigint') number!: bigint;
+    @Field('bigint') next!: bigint;
+    @Field('leyyo.core.Email') clerk!: string;
+    @Field('date') bookedAt!: Date;
+  }
+  setFqn(LedgerEntryDto, 'velo.branches.LedgerEntry');
+
+  @GraphqlResolver()
+  class LedgerResolver {
+    @GraphqlQuery()
+    @Input(LedgerKeyDto)
+    @Output(LedgerEntryDto)
+    entry(input: LedgerKeyDto): LedgerEntryDto {
+      return {
+        number: input.number,
+        next: input.number + 1n,
+        clerk: veloPeople[0]?.email ?? '',
+        bookedAt: new Date('2026-11-19T08:30:00.000Z'),
+      };
+    }
+  }
+
+  test('[6.12.1] a Long is read from text and sent as text, an Email and a DateTime as text', async () => {
+    const result = await graphqlEngine
+      .create({
+        resolvers: [LedgerResolver],
+        container: new Container({ classes: [LedgerResolver] }),
+      })
+      .execute({
+        query: 'query ($n: Long!) { entry(number: $n) { number next clerk bookedAt } }',
+        variables: { n: '9007199254740993' },
+      });
+    assert.equal(result.errors, undefined);
+    testMatch.same(result.data, {
+      entry: {
+        number: '9007199254740993',
+        next: '9007199254740994',
+        clerk: veloPeople[0]?.email,
+        bookedAt: '2026-11-19T08:30:00.000Z',
+      },
+    });
   });
 });

@@ -100,6 +100,30 @@ Types are named after the last segment of their FQN without `Dto` (`shop.order.O
 `Order`), inputs with `Input`, generics after their arguments (`Page<OrderDto>` → `OrderPage`). A
 name taken by another type gets a number from a counter of the schema (`Order001`).
 
+Scalars come from the field's format (its validator's `primitive`, leyyo/common-mono's
+`docs/type-reflection.md`, "The primitive and the wire form"):
+
+| Type                                                    | Scalar                                           |
+| ------------------------------------------------------- | ------------------------------------------------ |
+| `string`, a format of primitive `string`                | `String`                                         |
+| `boolean`                                               | `Boolean`                                        |
+| `date`                                                  | `DateTime` (ISO 8601 in UTC)                     |
+| `bigint`                                                | `Long`, sent and read as a decimal text          |
+| `number`                                                | `Float`                                          |
+| an integer whose limits fit 32 bits (`Port`, `@Max`)    | `Int`                                            |
+| an integer within 2^53 (`leyyo.core.Integer` unbounded) | `Float`                                          |
+| an integer of unknown or larger limits                  | `Long`                                           |
+| a format with a scalar of its own (`leyyo.core.Email`)  | that scalar, with `@specifiedBy(url:)` (`Email`) |
+
+GraphQL's `Int` is 32-bit, so a value above 2,147,483,647 (an amount, a counter) would fail in the
+answer: a field is `Int` only when its limits say it fits. `graphqlScalars.typeOf(name)` reads a
+scalar back (`Long` → `bigint`, `Email` → `leyyo.core.Email`, `undefined` for one no format names),
+for code made from an SDL.
+
+The SDL as a file, without starting the service (for a schema registry, `rover subgraph publish
+--schema`): `leyyo-build schema` of `@leyyo/build` after `leyyo-build manifest` in the package's
+`build` writes `dist/schema.graphql` from the resolvers its built entry registers.
+
 ## Running operations
 
 ```ts

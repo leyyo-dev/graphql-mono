@@ -14,6 +14,7 @@ import {
   Field,
   generic,
   Input,
+  Integer,
   Output,
   setFqn,
 } from '@leyyo/core';
@@ -26,6 +27,7 @@ import {
   GraphqlMutation,
   GraphqlQuery,
   GraphqlResolver,
+  graphqlScalars,
   schemaBuilder,
 } from '@leyyo/graphql';
 
@@ -115,7 +117,7 @@ describe('[5.1] schema', () => {
       block('type Query'),
       [
         'type Query {',
-        '  orders(status: OrderStatus, limit: Int!): [Order!]',
+        '  orders(status: OrderStatus, limit: Float!): [Order!]',
         '  orderPage: OrderPage',
         '}',
       ].join('\n'),
@@ -132,7 +134,7 @@ describe('[5.1] schema', () => {
   test('[5.1.3] maps scalars, lists, nullability and records', () => {
     const order = block('type Order');
     for (const line of [
-      'id: Int!',
+      'id: Float!',
       'status: OrderStatus!',
       'total: Float\n',
       'createdAt: DateTime!',
@@ -346,7 +348,7 @@ describe('[5.4] views and field access', () => {
     fieldGuard.$testReset();
     assert.ok(
       text.includes(
-        ['type Note {', '  title: String!', '  audit: String', '  salary: Int', '}'].join('\n'),
+        ['type Note {', '  title: String!', '  audit: String', '  salary: Float', '}'].join('\n'),
       ),
     );
   });
@@ -365,7 +367,7 @@ describe('[5.5] lists', () => {
     }
 
     const text = printSchema(schemaBuilder.build([ListResolver]));
-    assert.ok(text.includes('orderList(limit: Int! = 20, offset: Int! = 0): OrderHttpList'));
+    assert.ok(text.includes('orderList(limit: Float! = 20, offset: Float! = 0): OrderHttpList'));
     assert.ok(
       text.includes(
         ['type OrderHttpList {', '  items: [Order!]!', '  pagination: HttpPagination!', '}'].join(
@@ -373,7 +375,9 @@ describe('[5.5] lists', () => {
         ),
       ),
     );
-    assert.ok(text.includes('type HttpPagination {\n  limit: Int\n  offset: Int\n  total: Int'));
+    assert.ok(
+      text.includes('type HttpPagination {\n  limit: Float\n  offset: Float\n  total: Float'),
+    );
   });
 });
 
@@ -522,5 +526,108 @@ describe('[5.7] unions', () => {
       union.resolveType?.(value, undefined, undefined as never, union);
     assert.equal(resolve({ type: 'truck', load: 1 }), 'Truck');
     assert.equal(resolve(Object.assign(new CarDto(), { model: 'm' })), 'Car');
+  });
+});
+
+describe('[5.8] scalars from formats', () => {
+  // Velo: an e-bike of the rental fleet and the branch ledger it is booked in.
+  defineValidator({
+    fqn: 'velo.rental.IsFleetSerial',
+    primitive: 'number',
+    message: 'Must be a fleet serial',
+    check: (value) => (Number.isInteger(value) ? undefined : {}),
+    properties: { 'json-schema': () => ({ type: 'integer' }) },
+  });
+  defineValidator({
+    fqn: 'velo.rental.IsDockCode',
+    message: 'Must be a dock code',
+    check: (value) => (typeof value === 'string' ? undefined : {}),
+  });
+
+  class RentalBikeDto {
+    @Field('leyyo.core.Integer') @Integer({ min: 0, max: 100 }) battery!: number;
+    @Field('leyyo.core.Integer') @Integer({ min: 0, max: 5_000_000_000 }) odometerMeters!: number;
+    @Field('leyyo.core.Integer') rides!: number;
+    @Field('leyyo.core.Port') telemetryPort!: number;
+    @Field('velo.rental.IsFleetSerial') serial!: number;
+    @Field('bigint') ledger!: bigint;
+    @Field('date') returnedAt!: Date;
+    @Field('leyyo.core.Email') contact!: string;
+    @Field('leyyo.core.Email | undefined') backupContact?: string;
+  }
+  setFqn(RentalBikeDto, 'velo.rental.RentalBikeDto');
+
+  @GraphqlResolver()
+  class RentalResolver {
+    @GraphqlQuery() @Output(RentalBikeDto) bike(): undefined {
+      return undefined;
+    }
+  }
+
+  const text = printSchema(schemaBuilder.build([RentalResolver]));
+
+  test('[5.8.1] an integer is Int only when its limits fit 32 bits, Float up to 2^53, else Long', () => {
+    const bike = text.slice(text.indexOf('type RentalBike {'));
+    for (const line of [
+      'battery: Int!',
+      'odometerMeters: Float!',
+      'rides: Float!',
+      'telemetryPort: Int!',
+      'serial: Long!',
+      'ledger: Long!',
+    ]) {
+      assert.ok(bike.includes(line), line);
+    }
+    assert.ok(text.includes('scalar Long'));
+  });
+
+  test('[5.8.2] a date is DateTime, a format with its own scalar that scalar with @specifiedBy', () => {
+    assert.ok(text.includes('returnedAt: DateTime!'));
+    assert.ok(text.includes('contact: Email!'));
+    assert.ok(text.includes('backupContact: Email\n'));
+    assert.ok(
+      text.includes(
+        'scalar Email @specifiedBy(url: "https://www.rfc-editor.org/rfc/rfc5321#section-4.1.2")',
+      ),
+    );
+  });
+
+  test('[5.8.3] a validator without a primitive named as a type is a developer error', () => {
+    class DockDto {
+      @Field('velo.rental.IsDockCode') code!: string;
+    }
+    setFqn(DockDto, 'velo.rental.DockDto');
+
+    @GraphqlResolver()
+    class DockResolver {
+      @GraphqlQuery() @Output(DockDto) dock(): undefined {
+        return undefined;
+      }
+    }
+
+    assert.equal(
+      testTool.codeOf(() => printSchema(schemaBuilder.build([DockResolver]))),
+      'leyyo.core.format.no-primitive',
+    );
+  });
+
+  test('[5.8.4] scalars read back into types: built-ins, formats by their scalar, unknown ones not', () => {
+    testMatch.same(
+      ['String', 'Int', 'Float', 'Boolean', 'ID', 'DateTime', 'Long', 'JSON', 'Email', 'Money'].map(
+        (s) => graphqlScalars.typeOf(s),
+      ),
+      [
+        'string',
+        'leyyo.core.Integer',
+        'number',
+        'boolean',
+        'string',
+        'date',
+        'bigint',
+        'unknown',
+        'leyyo.core.Email',
+        undefined,
+      ],
+    );
   });
 });

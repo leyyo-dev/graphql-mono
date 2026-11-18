@@ -61,6 +61,36 @@ export interface GraphqlEngineOptions {
   readonly pipeline?: PipelineSettings;
 }
 
+/** What a schema extension may use of the runtime it extends. */
+export interface GraphqlExtensionTools {
+  /** The resolver classes the schema was built from. */
+  readonly resolvers: readonly AnyClass[];
+  /**
+   * The resolve function of a method with an endpoint of the `graphql` context (a decorator made
+   * with `defineEndpoint({ context: 'graphql' })`), compiled like a resolver's: its own
+   * middleware, the input and output pipelines, in a fork of the operation's context. It counts
+   * as public for the app's security middleware only when the method or its class is `@Public`.
+   */
+  resolverOf(host: AnyClass, member: string): GraphQLFieldResolver<unknown, unknown>;
+  /**
+   * Marks a resolve function the extension made around others: an operation that selects its field
+   * skips the app's security middleware only when `isPublic` (every resolver it calls is
+   * `@Public`). An unmarked function decides nothing, as a plain property does.
+   */
+  mark(resolve: GraphQLFieldResolver<unknown, unknown>, isPublic: boolean): void;
+}
+
+/**
+ * Changes the schema of every runtime after it is built: the hook of optional packages that add
+ * root fields of their own (`@leyyo/graphql-federation`: `_service`, `_entities`).
+ */
+export interface GraphqlSchemaExtension {
+  /** A name for errors and logs. */
+  readonly name: string;
+  /** The schema the runtime serves, made from the built one; return it as it is to add nothing. */
+  extend(schema: GraphQLSchema, tools: GraphqlExtensionTools): GraphQLSchema;
+}
+
 /** One GraphQL request, as a transport reads it from HTTP. */
 export interface GraphqlRequest {
   readonly query: string;
@@ -121,6 +151,12 @@ export interface GraphqlEngine {
    * `schemaBuilder.build` and `compileHandler`.
    */
   create(options?: GraphqlEngineOptions): GraphqlRuntime;
+  /**
+   * Adds an extension that changes the schema of every runtime created afterwards, in the order
+   * they were added (`graphqlFederation.enable()` adds its own). Returns the function that removes
+   * it again.
+   */
+  extend(extension: GraphqlSchemaExtension): () => void;
   /**
    * The parent object of a `@GraphqlField` call: what the resolver of the parent sent, as plain
    * data (`total(_input, ctx) { const order = graphqlEngine.parentOf(ctx) as OrderView; ... }`).
@@ -281,6 +317,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   constructor(
     options: GraphqlEngineOptions,
     private readonly _parents: Parents,
+    extensions: readonly GraphqlSchemaExtension[],
   ) {
     this._settings = options.pipeline ?? globalPipeline;
     const app = this._appMiddleware(false);
@@ -308,7 +345,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         ...(options.container === undefined ? {} : { container: options.container }),
       });
     const resolvers = options.resolvers ?? resolverClasses();
-    this.schema = schemaBuilder.build(resolvers, {
+    const built = schemaBuilder.build(resolvers, {
       resolve: (endpoint) => {
         const own =
           endpoint.kind === 'subscription'
@@ -320,15 +357,34 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           endpoint.parent !== undefined && fieldGuard.mayHide(endpoint.parent, endpoint.name)
             ? this._guarded(endpoint.parent, endpoint.name, own)
             : own;
-        // `@Public` of a security package carries the tag `opens-security`.
-        const marks = registry.decoratorsOf(endpoint.host, { tags: ['opens-security'] });
-        this._public.set(
-          fn,
-          marks.some((m) => m.member === undefined || m.member === endpoint.member),
-        );
+        this._public.set(fn, this._isPublicMethod(endpoint.host, endpoint.member));
         return fn;
       },
     });
+    const tools: GraphqlExtensionTools = {
+      resolvers,
+      resolverOf: (host, member) => {
+        const fn = this._resolver(
+          compileHandler(host, member, {
+            pipeline: resolverSettings,
+            joinScope: true,
+            ...(options.container === undefined ? {} : { container: options.container }),
+          }),
+        );
+        this._public.set(fn, this._isPublicMethod(host, member));
+        return fn;
+      },
+      mark: (fn, isPublic) => {
+        this._public.set(fn, isPublic);
+      },
+    };
+    this.schema = extensions.reduce((schema, e) => e.extend(schema, tools), built);
+  }
+
+  /** Whether a method is `@Public` (a security package's mark, the tag `opens-security`). */
+  private _isPublicMethod(host: AnyClass, member: string): boolean {
+    const marks = registry.decoratorsOf(host, { tags: ['opens-security'] });
+    return marks.some((m) => m.member === undefined || m.member === member);
   }
 
   execute(
@@ -838,9 +894,20 @@ function afterPass(fn: () => void): void {
 
 class GraphqlEngineImpl implements GraphqlEngine {
   private readonly _parents: Parents = { one: new WeakMap(), many: new WeakMap() };
+  private readonly _extensions: GraphqlSchemaExtension[] = [];
 
   create(options: GraphqlEngineOptions = {}): GraphqlRuntime {
-    return new GraphqlRuntimeImpl(options, this._parents);
+    return new GraphqlRuntimeImpl(options, this._parents, [...this._extensions]);
+  }
+
+  extend(extension: GraphqlSchemaExtension): () => void {
+    this._extensions.push(extension);
+    return () => {
+      const index = this._extensions.indexOf(extension);
+      if (index >= 0) {
+        this._extensions.splice(index, 1);
+      }
+    };
   }
 
   parentOf(ctx: HandlerContext): unknown {

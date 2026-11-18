@@ -286,6 +286,17 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
   return endpoints;
 }
 
+/**
+ * The type of a `@GraphqlResolver(Type)` class, whose fields it resolves; `undefined` for a
+ * resolver of root fields only, or a class that is no resolver.
+ */
+export function resolverTypeOf(cls: AnyClass): AnyClass | undefined {
+  const host = registry
+    .decoratorsOf(cls)
+    .find((e) => e.member === undefined && e.def.isA(resolverDef));
+  return host?.options as AnyClass | undefined;
+}
+
 /** Every `@GraphqlResolver` class linked to the registry, in the order they were defined. */
 export function resolverClasses(): readonly AnyClass[] {
   return registry.classesBy(resolverDef);

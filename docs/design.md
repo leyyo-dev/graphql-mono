@@ -37,10 +37,21 @@ meets the types. This holds for every rule below.
 7. Arguments: the fields of the `@Input` DTO are the arguments of the field
    (`orders(status: RunStatus, limit: Int)`); nested objects are input types. An input that is
    not a DTO is one argument, `input`.
-8. Scalars: `string`, `text` → `String`; `integer` → `Int`; `number` → `Float`; `boolean` →
-   `Boolean`; `date` → `DateTime` (ISO 8601 in UTC). Other registered types by their JSON Schema
-   type (`Url`, `Email` → `String`). An id of text or integer (`text | integer`, as `EntityId`
-   is sent) is `ID`.
+8. Scalars come from the field's format, not a table (decided 2026-11-18, built 2026-11-19, todo
+   [8]; the user's limits 2026-11-19): the primitive of a format (`primitive` of its validator,
+   leyyo/common-mono [124]) gives `string` → `String`, `boolean` → `Boolean`, `date` →
+   `DateTime` (ISO 8601 in UTC), `bigint` → `Long` (a decimal text both ways), `number` →
+   `Float`. A format that names its own scalar gets it, with `@specifiedBy(url:)`
+   (`leyyo.core.Email` → `scalar Email`). An integer (a `number` whose JSON Schema says
+   `integer`) is `Int` only when its limits (`minimum`, `maximum` of the type or the field's
+   rules) fit GraphQL's 32 bits; `Float` within 2^53 (also `leyyo.core.Integer` without limits,
+   a safe integer); `Long` when its limits are larger or unknown. GraphQL's `Int` is 32-bit, so
+   an amount or a counter above 2,147,483,647 failed in the answer before. A validator named as
+   a type without a primitive is the core's `DeveloperError` (`leyyo.core.format.no-primitive`).
+   An id of text or integer (`PlainText | Integer`, as `EntityId` is sent) is `ID`. Back from an
+   SDL (leyyo/cli-mono [24]), `graphqlScalars.typeOf(name)` gives the type expression of a scalar
+   (`Long` → `bigint`, `Int` → `leyyo.core.Integer`, `Email` → `leyyo.core.Email`); an unknown
+   one is `undefined`, written as `unknown` with a `TODO`, never `string`.
 9. Nullability: a type without `undefined` is non-null (`!`); `T | undefined` is nullable.
    A field with a resolver (`@GraphqlQuery`, `@GraphqlMutation`, `@GraphqlField`) is nullable at
    its top: its call can fail on its own, and its error then nulls only that field, so the rest
@@ -262,9 +273,11 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 - Only front ends call GraphQL. Services never call each other through GraphQL: there is no
   `graphql-client` context and no client package.
 - Every request comes through the gateway, which only routes: each service serves its own schema
-  at `/{basic-name}/graphql`, and the front end has one client per service. No federation or
-  stitching, so no subgraph directives (`@key`, `_entities`) and nothing GraphQL-specific in
-  gateway-mono. Type names only need to be unique within one service's schema.
+  at `/{basic-name}/graphql`, and the front end has one client per service. No stitching and
+  nothing GraphQL-specific in gateway-mono. Type names only need to be unique within one
+  service's schema. Federation is opt-in (see "Federation" below): a service that installs
+  `@leyyo/graphql-federation` and calls `graphqlFederation.enable()` is also a subgraph of a
+  supergraph an existing router runs; without it this section holds as it is.
 - A client (front end, mobile, ...) that calls several services at once sends their GraphQL
   requests through the gateway's bulk (`POST /bulk`): each entry is a plain
   `POST /{basic-name}/graphql` with `{ query, variables, operationName }` and goes through the same
@@ -323,13 +336,72 @@ with converted names.
 - Types the front end needs later (e.g. the shape of an error's `extensions`) go into a
   `@leyyo/graphql-types` package, types only, without a guard (`mon.2.1`, `one.1.1.3`).
 
+### The SDL as a file (2026-11-19)
+
+- The SDL is written at build time, by `leyyo-build schema` of `@leyyo/build` (leyyo/cli-mono),
+  like `leyyo-build manifest` (the user, 2026-11-19): it imports the built entry of the package in
+  a Node.js process of its own and writes `printSchema(schemaBuilder.build(resolverClasses()))` to
+  `dist/schema.graphql`, the schema `graphqlEngine.create()` serves by default. The manifest is
+  read without running anything; the SDL needs the decorators run, so it is a step of its own.
+- No new API here: `schemaBuilder` and `resolverClasses` build the schema from the loaded classes
+  without a container or a server. Importing a package must not start it; an application keeps
+  its start in `main.ts`.
+- A package opts in by naming the step in its `build`; it is not run for every package that
+  depends on `@leyyo/graphql` (libraries of resolvers such as `@leyyo/entity-graphql` are no
+  subgraphs). `@leyyo/build` never depends on `@leyyo/graphql`: it takes it, and `graphql`, from
+  the package's folder (an optional peer).
+- With federation (todo [7]) the file must be the subgraph SDL with the federation directives;
+  `printSchema` leaves applied directives out, so the step calls
+  `graphqlFederation.sdl(resolvers?: readonly AnyClass[]): string` of
+  `@leyyo/graphql-federation` (every loaded `@GraphqlResolver` by default; what
+  `_service { sdl }` answers) when the package has it.
+
+### Federation (2026-11-19, todo [7])
+
+- Opt-in, in `@leyyo/graphql-federation`: a service joins a supergraph of Apollo Federation 2
+  run by an existing router (Apollo Router, WunderGraph Cosmo, Hive Gateway). Leyyo builds no
+  router or gateway of its own, and gateway-mono stays free of GraphQL. Without the package the
+  model of "Callers" stays as it is.
+- `graphqlFederation.enable()` adds a schema extension to the engine (`graphqlEngine.extend`, the
+  base's hook for packages that add root fields), so every runtime made afterwards answers
+  `_service { sdl }` and, with entities, `_entities(representations:)`. The base marks every
+  type and field of the schema with its origin (`extensions.leyyo`, `originOf`): the DTO class
+  of a type, the DTO field or the resolver method of a field; the extension reads the
+  decorators from there.
+- An entity is the type of a `@GraphqlResolver(Type)` with a `@GraphqlReference(keys?)` method:
+  `@key(fields:)` per key, `id` by default; its input is the key DTO (the representation's
+  fields through the input pipeline, unknown ones dropped), its output the entity. The base now
+  puts the type of every `@GraphqlResolver(Type)` into the schema, also one only `_entities`
+  reaches. A plain answer keeps the representation's other fields, so the `@external` fields a
+  `@requires` asked for reach the field resolver as its parent. A failing representation is
+  `null` with its error; the others stay. The reference runs once per representation (no
+  batching yet).
+- `@GraphqlKey(fields, { resolvable })` on a DTO class adds a key (a stub of another subgraph's
+  entity with `resolvable: false`); `@GraphqlShareable`, `@GraphqlExternal`, `@GraphqlRequires`,
+  `@GraphqlProvides`, `@GraphqlInaccessible` and `@GraphqlTag` go on DTO classes, DTO fields and
+  resolver methods, where a resolver asks for them. Every decorator carries the `Graphql` prefix.
+- The SDL is `printSchema` of the built schema, its directives added on the parsed document,
+  `extend schema @link(url: "https://specs.apollo.dev/federation/v2.5", import: [...])` first;
+  `@defer` and `@stream` are left out (the router has its own).
+- The router is a caller like any other: `_service` and `_entities` never skip the app's
+  security middleware, so the router's token is checked; the user's token it forwards reaches
+  the call context through the same middleware, and a `@Public` reference resolver skips only
+  its own checks.
+- The composition is checked in a test, in-process, with `@apollo/composition` (the user,
+  2026-11-19; no rover or wgc binaries): it runs on graphql 16, `@leyyo/graphql` on graphql 17,
+  so the check lives in the private workspace `workspaces/federation-compose`, where npm installs
+  graphql 16 and the Apollo packages for that workspace alone; the subgraphs go over as SDL
+  text.
+
 ### Packages (2026-11-06)
 
-| Folder            | Package               | Role                                                                 |
-| ----------------- | --------------------- | -------------------------------------------------------------------- |
-| `workspaces/base` | `@leyyo/graphql`      | resolvers, the schema builder, running them in the `graphql` context |
-| `workspaces/http` | `@leyyo/graphql-http` | the `/graphql` endpoint on the `http-server` of `@leyyo/server`      |
-| `workspaces/ws`   | `@leyyo/graphql-ws`   | subscriptions over WebSocket (graphql-transport-ws) on the same port |
+| Folder                          | Package                     | Role                                                                 |
+| ------------------------------- | --------------------------- | -------------------------------------------------------------------- |
+| `workspaces/base`               | `@leyyo/graphql`            | resolvers, the schema builder, running them in the `graphql` context |
+| `workspaces/http`               | `@leyyo/graphql-http`       | the `/graphql` endpoint on the `http-server` of `@leyyo/server`      |
+| `workspaces/ws`                 | `@leyyo/graphql-ws`         | subscriptions over WebSocket (graphql-transport-ws) on the same port |
+| `workspaces/federation`         | `@leyyo/graphql-federation` | opt-in: the service as a subgraph of Apollo Federation 2             |
+| `workspaces/federation-compose` | private                     | the composition check of the subgraph SDL                            |
 
 No `graphql-contracts` (nothing shared between backends) and no `graphql-types` yet. The standard
 queries and mutations of an entity belong to leyyo/entity-mono (`@leyyo/entity-graphql`), as

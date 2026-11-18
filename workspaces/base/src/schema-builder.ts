@@ -4,6 +4,7 @@ import {
   fieldGuard,
   fieldsOf,
   findByFqn,
+  formatOf,
   formatType,
   genericsOf,
   getFqn,
@@ -15,6 +16,8 @@ import {
   type VariantDiscriminator,
   type AnyClass,
   type FieldSpec,
+  type FormatPrimitive,
+  type FormatScalar,
   type TypeNode,
 } from '@leyyo/core';
 import {
@@ -33,6 +36,7 @@ import {
   GraphQLStreamDirective,
   GraphQLString,
   GraphQLUnionType,
+  Kind,
   specifiedDirectives,
   type GraphQLFieldConfig,
   type GraphQLFieldConfigArgumentMap,
@@ -45,7 +49,7 @@ import {
 } from 'graphql';
 import { docOf, SchemaBuilder as JsonSchemaBuilder, type JsonSchema } from '@leyyo/doc';
 import { graphqlEnum } from './graphql-enum.ts';
-import { resolversOf, type GraphqlEndpoint } from './resolver.ts';
+import { resolversOf, resolverTypeOf, type GraphqlEndpoint } from './resolver.ts';
 
 /** Options of `schemaBuilder.build`. */
 export interface SchemaBuildOptions {
@@ -67,6 +71,30 @@ export interface SchemaBuilder {
    * (GraphQL needs one), and the errors of `resolversOf`.
    */
   build(resolvers: readonly AnyClass[], options?: SchemaBuildOptions): GraphQLSchema;
+}
+
+/**
+ * Where a type or a field of a built schema comes from, kept under `extensions.leyyo` for the
+ * packages that read the schema (`@leyyo/graphql-federation`).
+ */
+export interface GraphqlOrigin {
+  /** The DTO class of an object or input type. */
+  readonly class?: AnyClass;
+  /** Whether the type is a generic class bound to arguments (`OrderPage`). */
+  readonly isGeneric?: boolean;
+  /** The DTO field a field reads. */
+  readonly field?: string;
+  /** The resolver method a field calls: its class and its member. */
+  readonly host?: AnyClass;
+  readonly member?: string;
+}
+
+/** The origin of a type or field of a schema built by `schemaBuilder`, if it has one. */
+export function originOf(element: {
+  readonly extensions: Readonly<Record<string, unknown>>;
+}): GraphqlOrigin | undefined {
+  const origin = element.extensions['leyyo'];
+  return typeof origin === 'object' && origin !== null ? origin : undefined;
 }
 
 /** Which side a type describes: arguments are input types, results output types. */
@@ -91,23 +119,44 @@ const JSON_SCALAR = new GraphQLScalarType({
   coerceInputValue: (value) => value,
 });
 
-/** The built-in types of leyyo/core that are GraphQL scalars. */
-const SCALARS: Readonly<Record<string, GraphQLScalarType>> = {
+/**
+ * An integer beyond the 32 bits of GraphQL's `Int` (an amount, a counter, a Snowflake id), sent as
+ * its decimal text so no client rounds it; read from a text or an integer, the input pipeline casts
+ * it to the field's primitive (`bigint`, or a `number`).
+ * @see GraphQL 3.5.1
+ */
+const LONG = new GraphQLScalarType({
+  name: 'Long',
+  description: 'An integer beyond 32 bits, sent as its decimal text, e.g. "9007199254740993"',
+  coerceOutputValue: (value) =>
+    typeof value === 'bigint' || typeof value === 'number' ? String(value) : value,
+  coerceInputValue: (value) => value,
+  coerceInputLiteral: (node) =>
+    node.kind === Kind.STRING || node.kind === Kind.INT ? node.value : undefined,
+});
+
+/** The scalar of each primitive of leyyo/core; a `number` is an integer only by its format. */
+const PRIMITIVE_SCALARS: Readonly<Record<FormatPrimitive, GraphQLScalarType>> = {
   string: GraphQLString,
-  text: GraphQLString,
-  integer: GraphQLInt,
   number: GraphQLFloat,
   boolean: GraphQLBoolean,
   date: DATE_TIME,
+  bigint: LONG,
 };
 
 /** Scalars of other registered types, by the `type` of their JSON Schema. */
 const JSON_SCHEMA_SCALARS: Readonly<Record<string, GraphQLScalarType>> = {
   string: GraphQLString,
-  integer: GraphQLInt,
   number: GraphQLFloat,
   boolean: GraphQLBoolean,
 };
+
+/** The limits of GraphQL's `Int`: a signed 32-bit integer. */
+const INT_MIN = -(2 ** 31);
+const INT_MAX = 2 ** 31 - 1;
+
+/** The format of a safe integer (`Number.isSafeInteger`): its values fit a `Float` exactly. */
+const SAFE_INTEGER = 'leyyo.core.Integer';
 
 const JSON_TYPES = new Set(['unknown', 'any', 'object', 'Map', 'Record']);
 const COLLECTIONS = new Set(['Array', 'List', 'Set']);
@@ -115,12 +164,45 @@ const COLLECTIONS = new Set(['Array', 'List', 'Set']);
 /** Names a schema always has; a type with one of them gets a numbered name. */
 const RESERVED = ['Query', 'Mutation', 'Subscription', 'String', 'Int', 'Float', 'Boolean', 'ID'];
 
+/** The integer scalar of a field by its limits (`docs/design.md`, "Schema names" 8). */
+function integerScalarOf(json: JsonSchema | undefined, isSafe: boolean): GraphQLScalarType {
+  const bound = (a: unknown, b: unknown): number | undefined =>
+    typeof a === 'number' ? a : typeof b === 'number' ? b : undefined;
+  const min = bound(json?.['minimum'], json?.['exclusiveMinimum']);
+  const max = bound(json?.['maximum'], json?.['exclusiveMaximum']);
+  if (min !== undefined && max !== undefined && min >= INT_MIN && max <= INT_MAX) {
+    return GraphQLInt;
+  }
+  const isWithin53 =
+    min !== undefined &&
+    max !== undefined &&
+    min >= Number.MIN_SAFE_INTEGER &&
+    max <= Number.MAX_SAFE_INTEGER;
+  return isSafe || isWithin53 ? GraphQLFloat : LONG;
+}
+
+/** The member of `T | undefined` that is not `undefined`, else the node itself. */
+function presentOf(node: TypeNode): TypeNode {
+  if (node.kind !== 'union') {
+    return node;
+  }
+  const present = node.items.filter((i) => !(i.kind === 'ref' && i.name === 'undefined'));
+  return present.length === 1 && present[0] !== undefined ? present[0] : node;
+}
+
 const isUndefined = (node: TypeNode): boolean => node.kind === 'ref' && node.name === 'undefined';
 
 /** The state of one build: the types made so far, the names taken and the counters. */
 class SchemaBuild {
   private readonly _types = new Map<string, GraphQLNamedType>();
-  private readonly _names = new Set<string>([...RESERVED, DATE_TIME.name, JSON_SCALAR.name]);
+  private readonly _names = new Set<string>([
+    ...RESERVED,
+    DATE_TIME.name,
+    JSON_SCALAR.name,
+    LONG.name,
+  ]);
+  /** The scalars formats name for themselves (`Email`), by name. */
+  private readonly _formatScalars = new Map<string, GraphQLScalarType>();
   private readonly _fields = new Map<AnyClass, GraphqlEndpoint[]>();
   private readonly _defaults = new Map<AnyClass, Readonly<Record<string, unknown>>>();
   /** The JSON Schema of DTO fields, by side; pipes change a shape only on their own side. */
@@ -169,8 +251,10 @@ class SchemaBuild {
       'Subscription',
       endpoints.filter((e) => e.kind === 'subscription'),
     );
-    // The types of field resolvers are in the schema also when no result refers to them.
-    const types = [...this._fields.keys()].map((cls) =>
+    // The types of resolvers are in the schema also when no result refers to them (a type only
+    // reached through federation's `_entities`).
+    const owned = this._resolvers.flatMap((cls) => resolverTypeOf(cls) ?? []);
+    const types = [...new Set([...this._fields.keys(), ...owned])].map((cls) =>
       this._class(cls, toNode(cls) as TypeNode & { readonly kind: 'ref' }, 'output'),
     );
     return new GraphQLSchema({
@@ -208,6 +292,7 @@ class SchemaBuild {
       ...this._docs(undefined, docOf(endpoint.host, endpoint.member).deprecated, {
         description: docOf(endpoint.host, endpoint.member).description,
       }),
+      extensions: { leyyo: { host: endpoint.host, member: endpoint.member } },
       ...(this._options.resolve === undefined
         ? {}
         : endpoint.kind === 'subscription'
@@ -246,7 +331,7 @@ class SchemaBuild {
     node: TypeNode,
   ): GraphQLInputFieldConfig {
     const json = this._jsonOf(cls, owner, 'input', spec.name);
-    const type = this._wireType(this._type(node, 'input'), json) as GraphQLInputType;
+    const type = this._wireType(this._type(node, 'input'), json, node) as GraphQLInputType;
     const docs = this._docs(json, docOf(cls, spec.name).deprecated, {
       base: this._json.input.of(node),
     });
@@ -388,17 +473,28 @@ class SchemaBuild {
    * The type a field has on the wire when a pipe changes it on that side: its JSON Schema says a
    * scalar of another kind than the declared type (`ToJsonString` sends a record as a text), so the
    * field is that scalar, with the same nullability. A date, an enum or `JSON` of the same kind
-   * stays as it is.
+   * stays as it is. An integer field takes the integer scalar of the limits its rules give
+   * (`@Max(100)`, `Integer<{ max: 100 }>`).
    */
-  private _wireType(type: GraphQLType, json: JsonSchema | undefined): GraphQLType {
+  private _wireType(type: GraphQLType, json: JsonSchema | undefined, node: TypeNode): GraphQLType {
     const wire = json?.['type'];
-    const scalar = typeof wire === 'string' ? JSON_SCHEMA_SCALARS[wire] : undefined;
-    if (scalar === undefined) {
-      return type;
-    }
     const isNonNull = type instanceof GraphQLNonNull;
     const named = isNonNull ? (type.ofType as GraphQLType) : type;
-    if (this._kindOf(named) === wire || (wire === 'integer' && this._kindOf(named) === 'number')) {
+    const kind = this._kindOf(named);
+    let scalar: GraphQLScalarType | undefined;
+    if (wire === 'integer' && (kind === 'integer' || kind === 'number')) {
+      const present = presentOf(node);
+      scalar = integerScalarOf(json, present.kind === 'ref' && present.name === SAFE_INTEGER);
+    } else if (
+      typeof wire === 'string' &&
+      kind !== wire &&
+      !(wire === 'integer' && kind === 'number')
+    ) {
+      scalar =
+        JSON_SCHEMA_SCALARS[wire] ??
+        (wire === 'integer' ? integerScalarOf(json, false) : undefined);
+    }
+    if (scalar === undefined || scalar === named) {
       return type;
     }
     return isNonNull ? new GraphQLNonNull(scalar) : scalar;
@@ -406,7 +502,14 @@ class SchemaBuild {
 
   /** The JSON Schema type of a GraphQL type's values, as far as `_wireType` compares them. */
   private _kindOf(type: GraphQLType): string | undefined {
-    if (type === GraphQLString || type === DATE_TIME || type instanceof GraphQLEnumType) {
+    if (
+      type === GraphQLString ||
+      type === DATE_TIME ||
+      // A Long is sent as its text.
+      type === LONG ||
+      type instanceof GraphQLEnumType ||
+      [...this._formatScalars.values()].includes(type as GraphQLScalarType)
+    ) {
       return 'string';
     }
     if (type === GraphQLInt) {
@@ -547,7 +650,7 @@ class SchemaBuild {
     if (COLLECTIONS.has(node.name) && item !== undefined) {
       return new GraphQLList(this._type(item, direction));
     }
-    const scalar = SCALARS[node.name];
+    const scalar = this._scalarOf(node, direction);
     if (scalar !== undefined) {
       return scalar;
     }
@@ -563,6 +666,73 @@ class SchemaBuild {
       return this._enum(node.name, values);
     }
     return this._registered(node);
+  }
+
+  /**
+   * The scalar of a primitive or a format (`docs/design.md`, "Schema names" 8): the format's own
+   * (`Email`), else its primitive's; a `number` that is an integer by its JSON Schema gets the
+   * integer scalar of its limits. `undefined` for anything else.
+   * @throws {DeveloperError} `leyyo.core.format.no-primitive` for a validator named as a type
+   * without a primitive.
+   */
+  private _scalarOf(
+    node: TypeNode & { readonly kind: 'ref' },
+    direction: Direction,
+  ): GraphQLScalarType | undefined {
+    if (node.name in PRIMITIVE_SCALARS) {
+      return PRIMITIVE_SCALARS[node.name as FormatPrimitive];
+    }
+    const format = formatOf(node.name);
+    if (format === undefined) {
+      return undefined;
+    }
+    if (format.scalar !== undefined) {
+      return this._formatScalar(format.fqn, format.scalar);
+    }
+    if (format.primitive !== 'number') {
+      return PRIMITIVE_SCALARS[format.primitive];
+    }
+    const json = this._json[direction].of(node);
+    return json['type'] === 'integer'
+      ? integerScalarOf(json, node.name === SAFE_INTEGER)
+      : GraphQLFloat;
+  }
+
+  /**
+   * The scalar a format names for itself, with its `@specifiedBy`; one per name in a schema.
+   * @throws {DeveloperError} `leyyo.graphql.scalar-name-taken` when a type of the schema or
+   * another format has the name.
+   * @see GraphQL 3.13.4
+   */
+  private _formatScalar(fqn: string, own: FormatScalar): GraphQLScalarType {
+    const { name, specifiedBy, description } = own;
+    const known = this._formatScalars.get(name);
+    if (known?.extensions['format'] === fqn) {
+      return known;
+    }
+    if (known !== undefined || this._names.has(name)) {
+      throw new DeveloperError(
+        'leyyo.graphql.scalar-name-taken',
+        `The scalar ${name} of ${fqn} has the name of another type of the schema`,
+        {
+          format: fqn,
+          scalar: name,
+          hint: 'A format names its GraphQL scalar exactly, so it cannot get a number like a clashing class; another format or type already has the name.',
+          fix: `Give ${fqn} another scalar name, or rename the class or format that has ${name}.`,
+        },
+      );
+    }
+    this._names.add(name);
+    const scalar = new GraphQLScalarType({
+      name,
+      description: description ?? null,
+      specifiedByURL: specifiedBy ?? null,
+      coerceOutputValue: (value) => value,
+      coerceInputValue: (value) => value,
+      extensions: { format: fqn },
+    });
+    this._formatScalars.set(name, scalar);
+    return scalar;
   }
 
   /** The values of a literal list or an enum object registered with the FQN, if it is one. */
@@ -583,14 +753,18 @@ class SchemaBuild {
 
   /** A registered type that is neither a class nor a choice: the scalar of its JSON Schema type. */
   private _registered(node: TypeNode & { readonly kind: 'ref' }): GraphQLScalarType {
-    let type: unknown;
+    let json: Readonly<Record<string, unknown>> | undefined;
     try {
-      type = resolveType(node.name).properties?.['json-schema']?.(node.args, {
+      json = resolveType(node.name).properties?.['json-schema']?.(node.args, {
         direction: 'output',
-      })?.['type'];
+      });
     } catch {
       // An unknown name (an unbound type parameter) says nothing about its values.
       return JSON_SCALAR;
+    }
+    const type = json?.['type'];
+    if (type === 'integer') {
+      return integerScalarOf(json, false);
     }
     return (typeof type === 'string' ? JSON_SCHEMA_SCALARS[type] : undefined) ?? JSON_SCALAR;
   }
@@ -630,6 +804,7 @@ class SchemaBuild {
         ? new GraphQLInputObjectType({
             name,
             ...this._typeDescription(cls),
+            extensions: { leyyo: { class: cls, isGeneric: node.args.length > 0 } },
             fields: () =>
               Object.fromEntries(
                 specs().map(({ spec, node: field }) => [
@@ -641,6 +816,7 @@ class SchemaBuild {
         : new GraphQLObjectType({
             name,
             ...this._typeDescription(cls),
+            extensions: { leyyo: { class: cls, isGeneric: node.args.length > 0 } },
             fields: () => ({
               ...Object.fromEntries(
                 specs()
@@ -648,16 +824,18 @@ class SchemaBuild {
                   .filter(({ spec }) => !spec.exclude)
                   .map(({ spec, node: field }) => {
                     const json = this._jsonOf(cls, node, 'output', spec.name);
-                    const type = this._wireType(this._type(field, 'output'), json);
+                    const type = this._wireType(this._type(field, 'output'), json, field);
+                    const docs = this._docs(json, docOf(cls, spec.name).deprecated, {
+                      base: this._json.output.of(field),
+                    });
                     return [
                       spec.name,
                       {
                         type: (this._isDroppable(cls, spec)
                           ? this._nullable(type)
                           : type) as GraphQLOutputType,
-                        ...this._docs(json, docOf(cls, spec.name).deprecated, {
-                          base: this._json.output.of(field),
-                        }),
+                        ...docs,
+                        extensions: { ...docs.extensions, leyyo: { field: spec.name } },
                       },
                     ];
                   }),
@@ -741,7 +919,7 @@ class SchemaBuild {
     if (node.kind !== 'ref') {
       return undefined;
     }
-    const scalar = SCALARS[node.name];
+    const scalar = this._scalarOf(node, 'output');
     if (scalar !== undefined) {
       return scalar.name;
     }

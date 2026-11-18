@@ -7,11 +7,13 @@ root `workspaces` field lists them in build order. The design and its decisions 
 publish, banner) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs
 needs it.
 
-| Folder            | Package               | Role                                                                 |
-| ----------------- | --------------------- | -------------------------------------------------------------------- |
-| `workspaces/base` | `@leyyo/graphql`      | resolvers, the schema builder, running them in the `graphql` context |
-| `workspaces/http` | `@leyyo/graphql-http` | the `/graphql` endpoint on the `http-server` of `@leyyo/server`      |
-| `workspaces/ws`   | `@leyyo/graphql-ws`   | subscriptions over WebSocket (graphql-transport-ws) on the same port |
+| Folder                          | Package                     | Role                                                                                                              |
+| ------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `workspaces/base`               | `@leyyo/graphql`            | resolvers, the schema builder, running them in the `graphql` context                                              |
+| `workspaces/http`               | `@leyyo/graphql-http`       | the `/graphql` endpoint on the `http-server` of `@leyyo/server`                                                   |
+| `workspaces/ws`                 | `@leyyo/graphql-ws`         | subscriptions over WebSocket (graphql-transport-ws) on the same port                                              |
+| `workspaces/federation`         | `@leyyo/graphql-federation` | opt-in: the service as a subgraph of Apollo Federation 2                                                          |
+| `workspaces/federation-compose` | private, never published    | the composition check of the subgraph SDL (`@apollo/composition` on graphql 16, installed in this workspace only) |
 
 ## Dependencies
 

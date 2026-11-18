@@ -149,7 +149,7 @@ describe('[2.1] endpoint', () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
-      body: { query: 'mutation ($id: Int!) { removeNote(id: $id) }', variables: { id: 5 } },
+      body: { query: 'mutation ($id: Float!) { removeNote(id: $id) }', variables: { id: 5 } },
     });
     testMatch.same(bodyOf(reply), { data: { removeNote: 5 } });
   });

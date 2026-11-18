@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphql",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "GraphQL for the Leyyo platform: resolvers on the DI of @leyyo/core, their schema, and their validators, pipes and middleware in the graphql context",
   "keywords": [
     "leyyo",

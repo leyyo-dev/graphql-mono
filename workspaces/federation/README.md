@@ -114,6 +114,33 @@ reaches the call context through the same middleware.
 | `@GraphqlInaccessible()`               | a DTO class, field or resolver    | `@inaccessible`                                   |
 | `@GraphqlTag(name)`                    | a DTO class, field or resolver    | `@tag(name:)`, repeatable                         |
 
+## Value types
+
+A type several subgraphs serve as data without an identity of its own, a pair (`BrandPair`) or
+the paging types (`HttpPagination`, `BrandPairHttpList`), is printed `@shareable` on its own: its
+class (or a parent) carries `@GraphqlValueType()` of `@leyyo/graphql`, or it is a paging DTO of
+`@leyyo/common-http`. `PairDto` of `@leyyo/entity-graphql` carries the marker, so every pair type
+composes when the catalog's `brandPair(id)` and the rental fleet's `rentalBike.brand` both answer
+`BrandPair`:
+
+```graphql
+type BrandPair implements Pair @shareable {
+  id: String!
+  name: String!
+  country: String
+}
+
+interface Pair {
+  id: String!
+  name: String!
+}
+
+type HttpPagination @shareable { ... }
+```
+
+An interface never gets it (Federation allows `@shareable` on object types and fields only). A
+type that is not a value still needs `@GraphqlShareable()` where two subgraphs resolve it.
+
 A key names fields of its type (`'sku region'`); one naming a field the type lacks is a
 `DeveloperError` (`leyyo.graphql.federation.unknown-key-field`), as is a reference in a resolver
 without a type or a second reference of one type.

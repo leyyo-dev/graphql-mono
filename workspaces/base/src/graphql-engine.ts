@@ -51,6 +51,8 @@ import { QueryTooLargeError } from './query-too-large.error.ts';
 import { resolverClasses, type GraphqlEndpoint } from './resolver.ts';
 import { schemaBuilder } from './schema-builder.ts';
 
+const log = logger.named('leyyo.graphql.GraphqlRuntime');
+
 /** Options of `graphqlEngine.create`. */
 export interface GraphqlEngineOptions {
   /** The `@GraphqlResolver` classes of the service; every one in the registry by default. */
@@ -570,7 +572,6 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     if (result.ok) {
       return { errors: [new GraphQLError('Internal error')] };
     }
-    const log = logger.named(GraphqlRuntimeImpl);
     const fields = { context: CONTEXT, target: ctx.member, status: result.status };
     if (result.status >= 500) {
       log.error('operation failed', result.error, fields);
@@ -591,9 +592,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     const kind = durationLimits.classify(durationMs, limits);
     const target = `graphql.${ctx.member}`;
     if (this._settings.onDuration === undefined) {
-      logger
-        .named(GraphqlRuntimeImpl)
-        .duration('operation finished', durationMs, kind, { context: CONTEXT, target });
+      log.duration('operation finished', durationMs, kind, { context: CONTEXT, target });
     } else {
       this._settings.onDuration({ context: CONTEXT, target, durationMs, kind, limits });
     }
@@ -837,7 +836,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
    * an internal error, so none waits forever and nothing is left unhandled.
    */
   private _failBatch(batch: Batch, e: unknown): void {
-    logger.named(GraphqlRuntimeImpl).error('batch field failed', e, { context: CONTEXT });
+    log.error('batch field failed', e, { context: CONTEXT });
     const error = new GraphQLError('Internal error');
     batch.waiters.forEach((w) => {
       w.reject(error);
@@ -871,7 +870,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           fix: 'Return a list as long as the parents, with null or undefined for a parent without a result:\nconst byId = new Map(found.map((c) => [c.id, c]));\nreturn parents.map((p) => byId.get(p.customerId));',
         },
       );
-      logger.named(GraphqlRuntimeImpl).error('batch field failed', mistake, { context: CONTEXT });
+      log.error('batch field failed', mistake, { context: CONTEXT });
       const failed = toErrorResult(mistake, asl.correlationId);
       const error = failed.ok ? new GraphQLError('Internal error') : graphqlErrors.of(failed);
       batch.waiters.forEach((w) => {

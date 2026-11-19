@@ -19,15 +19,24 @@ import {
   setFqn,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { HttpList, PageQuery } from '@leyyo/common-http';
+import { HttpList, HttpPagination, PageQuery } from '@leyyo/common-http';
 import { Deprecated, Description } from '@leyyo/doc';
-import { printSchema, type GraphQLUnionType } from 'graphql';
+import {
+  graphql,
+  GraphQLSchema,
+  printSchema,
+  specifiedDirectives,
+  type GraphQLUnionType,
+} from 'graphql';
 import {
   GraphqlField,
+  GraphqlInterface,
   GraphqlMutation,
   GraphqlQuery,
   GraphqlResolver,
+  GraphqlValueType,
   graphqlScalars,
+  isGraphqlValueType,
   schemaBuilder,
 } from '@leyyo/graphql';
 
@@ -367,7 +376,20 @@ describe('[5.5] lists', () => {
     }
 
     const text = printSchema(schemaBuilder.build([ListResolver]));
-    assert.ok(text.includes('orderList(limit: Float! = 20, offset: Float! = 0): OrderHttpList'));
+    // The paging fields carry their ranges, which fit 32 bits: they are Ints.
+    assert.ok(
+      text.includes(
+        [
+          '  orderList(',
+          '    """Value 1 to 100"""',
+          '    limit: Int! = 20',
+          '',
+          '    """Value 0 to 2147483647"""',
+          '    offset: Int! = 0',
+          '  ): OrderHttpList',
+        ].join('\n'),
+      ),
+    );
     assert.ok(
       text.includes(
         ['type OrderHttpList {', '  items: [Order!]!', '  pagination: HttpPagination!', '}'].join(
@@ -376,7 +398,20 @@ describe('[5.5] lists', () => {
       ),
     );
     assert.ok(
-      text.includes('type HttpPagination {\n  limit: Float\n  offset: Float\n  total: Float'),
+      text.includes(
+        [
+          'type HttpPagination {',
+          '  """Value 0 to 2147483647"""',
+          '  limit: Int',
+          '',
+          '  """Value 0 to 2147483647"""',
+          '  offset: Int',
+          '',
+          '  """Value 0 to 2147483647"""',
+          '  total: Int',
+          '  more: Boolean',
+        ].join('\n'),
+      ),
     );
   });
 });
@@ -629,5 +664,115 @@ describe('[5.8] scalars from formats', () => {
         undefined,
       ],
     );
+  });
+});
+
+describe('[5.9] interfaces', () => {
+  // Velo: the short form of a bike and of its brand, as combos list them.
+  @GraphqlInterface()
+  class ShortDto {
+    @Field('leyyo.core.PlainText | leyyo.core.Integer') id!: string;
+    @Field('string') name!: string;
+    @Field('string | undefined') icon?: string;
+  }
+  setFqn(ShortDto, 'velo.common.ShortDto');
+
+  class BrandShortDto extends ShortDto {
+    @Field('string | undefined') country?: string;
+  }
+  setFqn(BrandShortDto, 'velo.catalog.BrandShortDto');
+
+  class BikeShortDto extends ShortDto {
+    @Field('velo.catalog.BrandShortDto | undefined') brand?: BrandShortDto;
+  }
+  setFqn(BikeShortDto, 'velo.catalog.BikeShortDto');
+
+  @GraphqlResolver()
+  class ShortResolver {
+    @GraphqlQuery() @Output('velo.catalog.BikeShortDto[]') bikes(): BikeShortDto[] {
+      return [];
+    }
+
+    @GraphqlQuery() @Output('velo.common.ShortDto[]') shorts(): ShortDto[] {
+      return [];
+    }
+  }
+
+  const schema = schemaBuilder.build([ShortResolver]);
+  const text = printSchema(schema);
+
+  test('[5.9.1] a class of @GraphqlInterface is an interface its subclasses implement', () => {
+    assert.ok(text.includes('interface Short {\n  id: ID!\n  name: String!\n  icon: String\n}'));
+    assert.ok(text.includes('type BikeShort implements Short {'));
+    assert.ok(text.includes('type BrandShort implements Short {'));
+    assert.ok(text.includes('  brand: BrandShort\n'));
+  });
+
+  test('[5.9.2] a value of the interface type finds its type by its class, else by __typename', async () => {
+    const bike = Object.assign(new BikeShortDto(), { id: 'b1', name: 'Kestrel' });
+    // Plain graphql-js runs no @defer / @stream; the engine runs them.
+    const plain = new GraphQLSchema({ ...schema.toConfig(), directives: specifiedDirectives });
+    const result = await graphql({
+      schema: plain,
+      source: '{ shorts { __typename id name ... on BikeShort { brand { name } } } }',
+      rootValue: {
+        shorts: [bike, { __typename: 'BrandShort', id: 'r1', name: 'Velo' }],
+      },
+    });
+    assert.equal(result.errors, undefined);
+    testMatch.same(result.data, {
+      shorts: [
+        { __typename: 'BikeShort', id: 'b1', name: 'Kestrel', brand: null },
+        { __typename: 'BrandShort', id: 'r1', name: 'Velo' },
+      ],
+    });
+  });
+
+  test('[5.9.3] a resolver field with the name of a DTO field replaces it, with its own type', () => {
+    class RackDto {
+      @Field('object | undefined') bike?: unknown;
+    }
+    setFqn(RackDto, 'velo.rental.RackDto');
+
+    @GraphqlResolver(RackDto)
+    class RackResolver {
+      @GraphqlQuery() @Output(RackDto) rack(): undefined {
+        return undefined;
+      }
+
+      @GraphqlField({ name: 'bike', isBatch: true })
+      @Output('(velo.catalog.BikeShortDto | undefined)[]')
+      bikeShort(): unknown[] {
+        return [];
+      }
+    }
+
+    const rack = printSchema(schemaBuilder.build([RackResolver]));
+    assert.ok(rack.includes('type Rack {\n  bike: BikeShort\n}'));
+  });
+});
+
+describe('[5.10] value types', () => {
+  test('[5.10.1] a class of @GraphqlValueType and its subclasses are value types', () => {
+    @GraphqlValueType()
+    @GraphqlInterface()
+    class TagDto {
+      @Field('string') id!: string;
+    }
+    class ColourTagDto extends TagDto {}
+    class FrameDto {
+      @Field('string') id!: string;
+    }
+    assert.ok(isGraphqlValueType(TagDto));
+    assert.ok(isGraphqlValueType(ColourTagDto));
+    assert.ok(!isGraphqlValueType(FrameDto));
+  });
+
+  test('[5.10.2] the paging DTOs of common-http are value types, without a marker', () => {
+    class BikeList extends HttpList<unknown> {}
+    assert.ok(isGraphqlValueType(HttpList));
+    assert.ok(isGraphqlValueType(BikeList));
+    assert.ok(isGraphqlValueType(HttpPagination));
+    assert.ok(!isGraphqlValueType(PageQuery));
   });
 });

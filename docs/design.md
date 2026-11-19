@@ -233,10 +233,55 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   `productsFilter(where, orderBy, query, limit, offset)`, `productPairs(query, limit)`; mutations
   `createProduct`, `replaceProduct(id, revision, ...)`, `patchProduct(id, revision, ...)`,
   `removeProduct(id)`, `cloneProduct(id, ...)`. Lists answer `HttpList` of the view.
-- Relations: the stored portion stays as the relation field, typed `JSON` (its
-  `@Field('object')`), not a portion type (as built in leyyo/entity-mono 4.1.33:
-  `customer: JSON`), and each relation gets a batch field that loads the related records with one
-  `getMany` per operation (`customerRecord: Customer`).
+- Relations (pairs since 2026-11-19, leyyo/entity-mono todo [34], the user's decision: pairs are a
+  GraphQL concept, not another entity): a relation field is typed as the pair the views fill it
+  with, `brand: BrandPair`, a relation of many `[BrandPair!]`, instead of `JSON` `{ id }`. Every
+  pair type implements one `interface Pair { id: ID!, name: String!, icon, color, bgColor, url }`
+  (`PairDto` with `@GraphqlInterface()`, the keys of `Pair` of `@leyyo/entity-types`) and adds
+  one field per relation or enum of the entity's portion, typed with the target's pair type
+  (`BikeModelPair.brand: BrandPair`, `BikeModelPair.category: BikeCategoryPair`).
+  `pairTypes.of(Brand)` gives the DTO class (`velo.catalog.BrandPair`). No pair type has
+  `isDeleted` (2026-11-19, the user's decision): a related record without a source is
+  `{ id, name: "?{id}" }`, the same whether it never existed, was deleted or cannot be read;
+  whether a record was deleted is not information for front ends.
+- Enums (2026-11-19, the user's decision): every enum list has its own pair type named after its
+  FQN (`defineLiteral`), `BikeCategoryPair` (`velo.catalog.BikeCategoryPair`) for
+  `velo.catalog.BikeCategory`, implementing `interface Pair`; `id: ID!` is the key, not the
+  GraphQL enum (a GraphQL enum is not a subtype of `ID!`, so it could not implement `Pair`), and
+  `name` the value's text the views fill. An enum field, top level or in a portion, is typed with
+  it (`[BikeCategoryPair!]` for many) instead of `JSON`; a list without an FQN is the developer
+  error `leyyo.entity.graphql.unnamed-enum`. A type of its own per list, not one shared
+  `EnumPair`, so each can grow fields later, as `BikeModelPair` carries `brand`.
+  `pairTypes.ofEnum(BikeCategoryItems)` gives the DTO class.
+- The pair field is a batch field with the relation's name that replaces the entity's
+  `@Field('object')` in the output type (a resolver field with the name of a DTO field replaces
+  it; inputs keep `{ id }`). It only hands on what `repo.views` filled, one read per target entity
+  through the pair cache or the remote's `pairsOf`; it reads nothing itself. Each relation also
+  keeps its batch field `brandRecord: Brand`, one `getMany` per operation, for the full view.
+- Pair queries, as the pair routes of `@leyyo/entity-http`: `productPairs(query, limit, offset)`
+  (the `suggest` scope, only the pair fields read), `productPairsOf(ids)` (at most 1000, in the
+  order of the ids, a missing or hidden record left out, `pagination` empty) and
+  `productPair(id)`, answering `ProductPair`. In a pair query the nested relations of a pair type
+  are `null`: they are filled where a view embeds the pair. Portions stay out of GraphQL.
+- Federation: a pair type stays a local value type, not an entity stub, also for a relation to
+  another service's entity: its keys come from this service's pair cache, so the router has
+  nothing to fetch, and a stub would make the owner resolve `BrandPair` by key. The entity
+  reference of todo [7] belongs on `brandRecord` of such a relation (`Brand @key(fields: "id",
+resolvable: false)`), not built yet. A pair type served by several subgraphs (the brand service's
+  `brandPair`, the bike service's `bike.brand`) is a value type in both, like `HttpPagination`,
+  and needs `@shareable` to compose: `PairDto` carries `@GraphqlValueType()` (see "Federation").
+
+### Interfaces (2026-11-19, for leyyo/entity-mono todo [34])
+
+- `@GraphqlInterface()` on a DTO class makes its output type a GraphQL interface
+  (`PairDto` -> `interface Pair`); every output type whose class extends it implements it, the
+  interfaces of the interfaces too, as GraphQL wants them. The class decorator is not inherited
+  (`inherit: 'none'`): a subclass implements the interface, it is not one.
+- The resolver fields of an interface (`@GraphqlResolver(PairDto)`) are fields of the types that
+  implement it.
+- A field typed with the interface itself finds the type of a value by its class (`instanceof`,
+  the most specific implementing type of the schema), else by the value's `__typename`.
+- As an input the class is an ordinary input type: GraphQL has no input interfaces.
 
 ### Engine (2026-11-06)
 
@@ -380,6 +425,26 @@ with converted names.
   entity with `resolvable: false`); `@GraphqlShareable`, `@GraphqlExternal`, `@GraphqlRequires`,
   `@GraphqlProvides`, `@GraphqlInaccessible` and `@GraphqlTag` go on DTO classes, DTO fields and
   resolver methods, where a resolver asks for them. Every decorator carries the `Graphql` prefix.
+- Value types (the user, 2026-11-19): a type several subgraphs serve as data without an identity
+  of its own is `@shareable` on its own, so composition accepts the catalog's `brandPair(id):
+BrandPair` next to the rental fleet's `rentalBike.brand: BrandPair`. The marker is neutral and
+  lives in the base: `@GraphqlValueType()` on a DTO class, inherited by its subclasses
+  (`isGraphqlValueType(cls)`), and the paging DTOs of `@leyyo/common-http` (`HttpPagination`,
+  `HttpList` and every list bound to an item, `BrandPairHttpList`) are value types by their FQN,
+  matched by identity (`findByFqn`), so neither `@leyyo/common-http` nor
+  `@leyyo/entity-graphql` depends on federation, and common-http not on GraphQL at all.
+  `@leyyo/entity-graphql` puts the marker on `PairDto`, so every pair type (`BrandPair`, the enum
+  pair types) is one. Only the federation package gives it a meaning: `@shareable` on each such
+  object type, once (also with `@GraphqlShareable` by hand). Chosen over a rule inside the
+  federation package (implementers of a marked interface, FQNs) because a value type is a fact of
+  the schema, not of federation, and another reader (a gateway of contracts, a codegen) may use it.
+- Federation's rules behind it: `@shareable` on a type covers every field of that definition,
+  the resolver fields (`@GraphqlField`) of this subgraph too, so a value type's added fields must
+  answer alike wherever they are resolved; it is allowed on object types and fields only, never
+  on an interface (`interface Pair` stays bare: no subgraph resolves an interface's fields); next
+  to `@key` it is allowed (key fields are shareable anyway) and printed as well. A field of a
+  type that is neither a value type nor marked by hand is still refused when two subgraphs resolve
+  it (`INVALID_FIELD_SHARING`); the compose tests check both.
 - The SDL is `printSchema` of the built schema, its directives added on the parsed document,
   `extend schema @link(url: "https://specs.apollo.dev/federation/v2.5", import: [...])` first;
   `@defer` and `@stream` are left out (the router has its own).

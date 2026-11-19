@@ -28,6 +28,7 @@ import {
   GraphQLID,
   GraphQLInputObjectType,
   GraphQLInt,
+  GraphQLInterfaceType,
   GraphQLList,
   GraphQLNonNull,
   GraphQLObjectType,
@@ -49,7 +50,12 @@ import {
 } from 'graphql';
 import { docOf, SchemaBuilder as JsonSchemaBuilder, type JsonSchema } from '@leyyo/doc';
 import { graphqlEnum } from './graphql-enum.ts';
-import { resolversOf, resolverTypeOf, type GraphqlEndpoint } from './resolver.ts';
+import {
+  isGraphqlInterface,
+  resolversOf,
+  resolverTypeOf,
+  type GraphqlEndpoint,
+} from './resolver.ts';
 
 /** Options of `schemaBuilder.build`. */
 export interface SchemaBuildOptions {
@@ -211,6 +217,11 @@ class SchemaBuild {
     output: new JsonSchemaBuilder({ direction: 'output' }),
   };
   private readonly _jsonFields = new Map<string, ReadonlyMap<string, JsonSchema>>();
+  /** The output types that implement each interface class, with their classes. */
+  private readonly _implementors = new Map<
+    AnyClass,
+    { readonly cls: AnyClass; readonly name: string }[]
+  >();
   private _clashes = 0;
   private _generics = 0;
 
@@ -789,66 +800,133 @@ class SchemaBuild {
     cls: AnyClass,
     node: TypeNode & { readonly kind: 'ref' },
     direction: Direction,
-  ): GraphQLObjectType | GraphQLInputObjectType {
+  ): GraphQLObjectType | GraphQLInterfaceType | GraphQLInputObjectType {
     const key = `${direction}:${formatType(node)}`;
     const known = this._types.get(key);
     if (known !== undefined) {
-      return known as GraphQLObjectType | GraphQLInputObjectType;
+      return known as GraphQLObjectType | GraphQLInterfaceType | GraphQLInputObjectType;
     }
     const base = this._className(cls, node);
     const name = this._name(direction === 'input' ? `${base}Input` : base);
-    const specs = (): readonly { spec: FieldSpec; node: TypeNode }[] =>
-      this._specsOf(cls, node.args);
-    const type =
-      direction === 'input'
-        ? new GraphQLInputObjectType({
-            name,
-            ...this._typeDescription(cls),
-            extensions: { leyyo: { class: cls, isGeneric: node.args.length > 0 } },
-            fields: () =>
-              Object.fromEntries(
-                specs().map(({ spec, node: field }) => [
-                  spec.name,
-                  this._inputField(cls, node, spec, field),
-                ]),
-              ),
-          })
-        : new GraphQLObjectType({
-            name,
-            ...this._typeDescription(cls),
-            extensions: { leyyo: { class: cls, isGeneric: node.args.length > 0 } },
-            fields: () => ({
-              ...Object.fromEntries(
-                specs()
-                  // Never sent out (`@Exclude`), so never in an output type.
-                  .filter(({ spec }) => !spec.exclude)
-                  .map(({ spec, node: field }) => {
-                    const json = this._jsonOf(cls, node, 'output', spec.name);
-                    const type = this._wireType(this._type(field, 'output'), json, field);
-                    const docs = this._docs(json, docOf(cls, spec.name).deprecated, {
-                      base: this._json.output.of(field),
-                    });
-                    return [
-                      spec.name,
-                      {
-                        type: (this._isDroppable(cls, spec)
-                          ? this._nullable(type)
-                          : type) as GraphQLOutputType,
-                        ...docs,
-                        extensions: { ...docs.extensions, leyyo: { field: spec.name } },
-                      },
-                    ];
-                  }),
-              ),
-              ...(node.args.length === 0
-                ? Object.fromEntries(
-                    (this._fields.get(cls) ?? []).map((e) => [e.name, this._endpointField(e)]),
-                  )
-                : {}),
-            }),
-          });
+    const common = {
+      name,
+      ...this._typeDescription(cls),
+      extensions: { leyyo: { class: cls, isGeneric: node.args.length > 0 } },
+    };
+    let type: GraphQLObjectType | GraphQLInterfaceType | GraphQLInputObjectType;
+    if (direction === 'input') {
+      type = new GraphQLInputObjectType({
+        ...common,
+        fields: () =>
+          Object.fromEntries(
+            this._specsOf(cls, node.args).map(({ spec, node: field }) => [
+              spec.name,
+              this._inputField(cls, node, spec, field),
+            ]),
+          ),
+      });
+    } else {
+      // Every interface among its parents, the parents of the parents too, as GraphQL wants them.
+      const interfaces = this._interfaceClassesOf(cls);
+      const shared = {
+        ...common,
+        interfaces: () =>
+          interfaces.map((i) =>
+            this._class(i, toNode(i) as TypeNode & { kind: 'ref' }, 'output'),
+          ) as GraphQLInterfaceType[],
+        fields: () => this._outputFields(cls, node, interfaces),
+      };
+      if (isGraphqlInterface(cls)) {
+        type = new GraphQLInterfaceType({
+          ...shared,
+          resolveType: (value) => this._implementorOf(cls, value),
+        });
+      } else {
+        type = new GraphQLObjectType(shared);
+        for (const i of interfaces) {
+          this._implementors.set(i, [...(this._implementors.get(i) ?? []), { cls, name }]);
+        }
+      }
+    }
     this._types.set(key, type);
     return type;
+  }
+
+  /**
+   * The fields of an output type: its DTO fields, then the resolver fields of its interfaces and its
+   * own (`@GraphqlField`); a resolver field with the name of a DTO field replaces it.
+   */
+  private _outputFields(
+    cls: AnyClass,
+    node: TypeNode & { readonly kind: 'ref' },
+    interfaces: readonly AnyClass[],
+  ): Record<string, GraphQLFieldConfig<unknown, unknown>> {
+    const own =
+      node.args.length === 0 ? [...interfaces, cls].flatMap((c) => this._fields.get(c) ?? []) : [];
+    return {
+      ...Object.fromEntries(
+        this._specsOf(cls, node.args)
+          // Never sent out (`@Exclude`), so never in an output type.
+          .filter(({ spec }) => !spec.exclude)
+          .map(({ spec, node: field }) => {
+            const json = this._jsonOf(cls, node, 'output', spec.name);
+            const type = this._wireType(this._type(field, 'output'), json, field);
+            const docs = this._docs(json, docOf(cls, spec.name).deprecated, {
+              base: this._json.output.of(field),
+            });
+            return [
+              spec.name,
+              {
+                type: (this._isDroppable(cls, spec)
+                  ? this._nullable(type)
+                  : type) as GraphQLOutputType,
+                ...docs,
+                extensions: { ...docs.extensions, leyyo: { field: spec.name } },
+              },
+            ];
+          }),
+      ),
+      ...Object.fromEntries(own.map((e) => [e.name, this._endpointField(e)])),
+    };
+  }
+
+  /** The `@GraphqlInterface` classes among the parents of a class, the nearest first. */
+  private _interfaceClassesOf(cls: AnyClass): AnyClass[] {
+    const found: AnyClass[] = [];
+    let parent = Object.getPrototypeOf(cls) as AnyClass | null;
+    while (typeof parent === 'function' && parent !== Function.prototype) {
+      if (isGraphqlInterface(parent)) {
+        found.push(parent);
+      }
+      parent = Object.getPrototypeOf(parent) as AnyClass | null;
+    }
+    return found;
+  }
+
+  /**
+   * The type of a value of an interface: the most specific implementing type whose class the value
+   * is an instance of, else the value's `__typename`.
+   */
+  private _implementorOf(cls: AnyClass, value: unknown): string | undefined {
+    // The longest chain of parents is the most specific class.
+    const depth = (c: AnyClass): number => {
+      let count = 0;
+      for (let p: unknown = c; typeof p === 'function'; p = Object.getPrototypeOf(p)) {
+        count++;
+      }
+      return count;
+    };
+    const [match] = (this._implementors.get(cls) ?? [])
+      .filter((i) => value instanceof i.cls)
+      .sort((a, b) => depth(b.cls) - depth(a.cls));
+    if (match !== undefined) {
+      return match.name;
+    }
+    const named =
+      typeof value === 'object' && value !== null
+        ? (value as Record<string, unknown>)['__typename']
+        : undefined;
+    return typeof named === 'string' ? named : undefined;
   }
 
   /**

@@ -20,7 +20,9 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphqlField,
   GraphqlQuery,
+  GraphqlInterface,
   GraphqlResolver,
+  GraphqlValueType,
   graphqlEngine,
   type GraphqlRuntime,
 } from '@leyyo/graphql';
@@ -309,5 +311,53 @@ describe('[2.2] the subgraph at run time', () => {
     );
     assert.equal(result.errors, undefined);
     testMatch.same(result.data, { _entities: [{ id: bikes[1]?.id, dayRate: 19.5 }] });
+  });
+});
+
+describe('[2.3] value types', () => {
+  test('[2.3.1] a value type is @shareable once, an interface never, and keys stay', () => {
+    @GraphqlValueType()
+    @GraphqlInterface()
+    class TagDto {
+      @Field('string') id!: string;
+    }
+    setFqn(TagDto, 'velo.common.TagDto');
+
+    class ColourTagDto extends TagDto {}
+    setFqn(ColourTagDto, 'velo.catalog.ColourTag');
+
+    // Marked by hand too: printed once, `@shareable` is not repeatable.
+    @GraphqlShareable()
+    class SizeTagDto extends TagDto {}
+    setFqn(SizeTagDto, 'velo.catalog.SizeTag');
+
+    // A value with a key: Federation allows `@shareable` next to `@key`.
+    @GraphqlValueType()
+    @GraphqlKey('id', { resolvable: false })
+    class DepotDto {
+      @Field('string') id!: string;
+    }
+    setFqn(DepotDto, 'velo.rental.Depot');
+
+    @GraphqlResolver()
+    class TagResolver {
+      @GraphqlQuery() @Output('velo.catalog.ColourTag[]') colours(): ColourTagDto[] {
+        return [];
+      }
+
+      @GraphqlQuery() @Output('velo.catalog.SizeTag[]') sizes(): SizeTagDto[] {
+        return [];
+      }
+
+      @GraphqlQuery() @Output('velo.rental.Depot | undefined') depot(): undefined {
+        return undefined;
+      }
+    }
+
+    const sdl = graphqlFederation.sdl([TagResolver]);
+    assert.ok(sdl.includes('type ColourTag implements Tag @shareable {'), sdl);
+    assert.ok(sdl.includes('type SizeTag implements Tag @shareable {'), sdl);
+    assert.ok(sdl.includes('interface Tag {'), sdl);
+    assert.ok(sdl.includes('type Depot @key(fields: "id", resolvable: false) @shareable {'), sdl);
   });
 });

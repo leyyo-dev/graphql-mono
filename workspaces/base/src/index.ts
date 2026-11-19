@@ -24,10 +24,14 @@ export {
 } from './graphql-language.ts';
 export {
   GraphqlField,
+  GraphqlInterface,
   GraphqlMutation,
   GraphqlQuery,
   GraphqlSubscription,
   GraphqlResolver,
+  GraphqlValueType,
+  isGraphqlInterface,
+  isGraphqlValueType,
   resolverClasses,
   resolversOf,
   resolverTypeOf,

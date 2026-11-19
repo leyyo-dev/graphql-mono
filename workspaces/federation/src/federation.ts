@@ -8,6 +8,7 @@ import {
 import {
   graphqlEngine,
   graphqlErrors,
+  isGraphqlValueType,
   originOf,
   resolverClasses,
   resolverTypeOf,
@@ -421,6 +422,16 @@ class GraphqlFederationImpl implements GraphqlFederation, GraphqlSchemaExtension
         ),
         ...(cls === undefined ? [] : this._directivesOf(cls, undefined)),
       ];
+      // A value type (`@GraphqlValueType`, the paging DTOs) is shareable on its own: every
+      // subgraph that serves it may resolve its fields. Only object types; `@shareable` is not
+      // allowed on an interface, whose fields no subgraph resolves.
+      if (
+        cls !== undefined &&
+        isGraphqlValueType(cls) &&
+        !own.some((o) => o.name.value === 'shareable')
+      ) {
+        own.push(directive('shareable'));
+      }
       return [
         {
           ...d,

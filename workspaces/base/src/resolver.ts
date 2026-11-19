@@ -3,6 +3,7 @@ import {
   defineEndpoint,
   defineHost,
   DeveloperError,
+  findByFqn,
   Input,
   Output,
   registry,
@@ -166,6 +167,70 @@ export const GraphqlField = fieldDef.factory((nameOrOptions?: string | GraphqlFi
     ...(isBatch === true ? { isBatch } : {}),
   });
 });
+
+const interfaceDef = builtin('leyyo.graphql.GraphqlInterface', () =>
+  registry.define({
+    fqn: 'leyyo.graphql.GraphqlInterface',
+    targets: ['class'],
+    // Only the class it is written on: its subclasses implement the interface, they are not one.
+    inherit: 'none',
+  }),
+);
+
+/**
+ * Makes the type of a DTO class a GraphQL interface in answers: `@GraphqlInterface() class PairDto`
+ * gives `interface Pair`, and every output type whose class extends it implements it
+ * (`type BrandPair implements Pair`), so a client selects the shared fields of any of them with
+ * one fragment. A field typed with the interface itself finds the type of a value by its class
+ * (`instanceof`), else by its `__typename`. As an input the class is an ordinary input type.
+ */
+export const GraphqlInterface = interfaceDef.factory(() => interfaceDef.decorate(undefined));
+
+/** Whether the class itself (not a parent of it) carries `@GraphqlInterface`. */
+export function isGraphqlInterface(cls: AnyClass): boolean {
+  return registry.has(cls, interfaceDef);
+}
+
+const valueTypeDef = builtin('leyyo.graphql.GraphqlValueType', () =>
+  registry.define({
+    fqn: 'leyyo.graphql.GraphqlValueType',
+    targets: ['class'],
+    // The subclasses are values too: the pair types of every entity extend `PairDto`.
+    inherit: 'inherit',
+  }),
+);
+
+/**
+ * Makes the type of a DTO class a value type: data without an identity of its own, which any
+ * service may answer as it is (a pair, a paging block, an amount). The class and every class that
+ * extends it, so `@GraphqlValueType() @GraphqlInterface() class PairDto` covers `BrandPair` and
+ * every other implementer. Only a marker of the base: a package that reads it gives it its meaning,
+ * e.g. `@leyyo/graphql-federation` prints `@shareable` on each such object type.
+ */
+export const GraphqlValueType = valueTypeDef.factory(() => valueTypeDef.decorate(undefined));
+
+/**
+ * The DTOs of the paging contract (`pag`) of `@leyyo/common-http`, which the base serves as
+ * `HttpPagination` and `OrderHttpList`: value types by their FQN, so that package needs no
+ * dependency on GraphQL.
+ */
+const PAGING_FQNS = ['leyyo.http.HttpPagination', 'leyyo.http.HttpList'];
+
+/**
+ * Whether the type of a DTO class is a value type: the class or a parent of it carries
+ * `@GraphqlValueType`, or it is a paging DTO of `@leyyo/common-http` (`HttpPagination`,
+ * `HttpList` and every list bound to an item, `OrderHttpList`) or a subclass of one.
+ */
+export function isGraphqlValueType(cls: AnyClass): boolean {
+  if (registry.has(cls, valueTypeDef)) {
+    return true;
+  }
+  // By identity: reading the FQN of every class would keep a later `setFqn` from naming it.
+  return PAGING_FQNS.some((fqn) => {
+    const paging = findByFqn(fqn);
+    return typeof paging === 'function' && (cls === paging || cls.prototype instanceof paging);
+  });
+}
 
 /** One resolver method, as the schema builder and the executor see it. */
 export interface GraphqlEndpoint {

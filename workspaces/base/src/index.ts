@@ -17,6 +17,8 @@ export {
 export { graphqlEnum, type GraphqlEnum } from './graphql-enum.ts';
 export { graphqlErrors, type GraphqlErrors } from './graphql-errors.ts';
 export { graphqlScalars, type GraphqlScalars } from './graphql-scalars.ts';
+export { graphqlSdl, type GraphqlSdl } from './graphql-sdl.ts';
+export { graphqlUnions, type GraphqlUnions } from './graphql-unions.ts';
 export {
   graphqlLanguage,
   type GraphqlCallLanguage,
@@ -26,6 +28,7 @@ export {
   GraphqlField,
   GraphqlInterface,
   GraphqlMutation,
+  GraphqlName,
   GraphqlQuery,
   GraphqlSubscription,
   GraphqlResolver,

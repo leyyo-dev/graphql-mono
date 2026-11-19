@@ -17,6 +17,7 @@ import {
   Integer,
   Output,
   setFqn,
+  variants,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { HttpList, HttpPagination, PageQuery } from '@leyyo/common-http';
@@ -32,10 +33,13 @@ import {
   GraphqlField,
   GraphqlInterface,
   GraphqlMutation,
+  GraphqlName,
   GraphqlQuery,
   GraphqlResolver,
   GraphqlValueType,
   graphqlScalars,
+  graphqlSdl,
+  graphqlUnions,
   isGraphqlValueType,
   schemaBuilder,
 } from '@leyyo/graphql';
@@ -562,6 +566,43 @@ describe('[5.7] unions', () => {
     assert.equal(resolve({ type: 'truck', load: 1 }), 'Truck');
     assert.equal(resolve(Object.assign(new CarDto(), { model: 'm' })), 'Car');
   });
+
+  test('[5.7.2] a union named by its members keeps its name; __typename tells plain values apart', () => {
+    class BikeDto {
+      @Field('string') model!: string;
+    }
+    setFqn(BikeDto, 'velo.catalog.BikeDto');
+    class PartDto {
+      @Field('string') sku!: string;
+    }
+    setFqn(PartDto, 'velo.catalog.PartDto');
+    variants.define('__typename', undefined, { Bike: BikeDto, Part: PartDto });
+    graphqlUnions.name('SearchResult', [PartDto, BikeDto]);
+    graphqlUnions.name('SearchResult', [BikeDto, PartDto]);
+
+    @GraphqlResolver()
+    class SearchResolver {
+      @GraphqlQuery() @Output('List<velo.catalog.BikeDto | velo.catalog.PartDto>') search(): [] {
+        return [];
+      }
+    }
+
+    const schema = schemaBuilder.build([SearchResolver]);
+    assert.ok(printSchema(schema).includes('union SearchResult = Bike | Part'));
+    const union = schema.getType('SearchResult') as GraphQLUnionType;
+    assert.equal(
+      union.resolveType?.({ __typename: 'Part', sku: 's' }, undefined, undefined as never, union),
+      'Part',
+    );
+    const clash = testTool.errorOf(() => {
+      graphqlUnions.name('Found', [BikeDto, PartDto]);
+    });
+    assert.equal((clash as DeveloperError).code, 'leyyo.graphql.union-name-conflict');
+    const invalid = testTool.errorOf(() => {
+      graphqlUnions.name('__Found', [BikeDto]);
+    });
+    assert.equal((invalid as DeveloperError).code, 'leyyo.graphql.invalid-name');
+  });
 });
 
 describe('[5.8] scalars from formats', () => {
@@ -656,7 +697,7 @@ describe('[5.8] scalars from formats', () => {
         'leyyo.core.Integer',
         'number',
         'boolean',
-        'string',
+        'leyyo.core.PlainText | leyyo.core.Integer',
         'date',
         'bigint',
         'unknown',
@@ -774,5 +815,87 @@ describe('[5.10] value types', () => {
     assert.ok(isGraphqlValueType(BikeList));
     assert.ok(isGraphqlValueType(HttpPagination));
     assert.ok(!isGraphqlValueType(PageQuery));
+  });
+});
+
+describe('[5.11] names as given', () => {
+  test('[5.11.1] @GraphqlName names a type as it is, as an input too', () => {
+    @GraphqlName('OrderFilter')
+    class OrderFilterDto {
+      @Field('string | undefined') status?: string;
+    }
+    setFqn(OrderFilterDto, 'velo.orders.OrderFilterDto');
+    class SearchDto {
+      @Field('velo.orders.OrderFilterDto') filter!: OrderFilterDto;
+    }
+    setFqn(SearchDto, 'velo.orders.SearchDto');
+    @GraphqlName('OrderLine')
+    class LineDto {
+      @Field('string') sku!: string;
+    }
+    setFqn(LineDto, 'velo.orders.LineDto');
+
+    @GraphqlResolver()
+    class OrderResolver {
+      @GraphqlQuery() @Input(SearchDto) @Output('List<velo.orders.LineDto>') lines(): [] {
+        return [];
+      }
+    }
+
+    const text = printSchema(schemaBuilder.build([OrderResolver]));
+    assert.ok(text.includes('input OrderFilter {'));
+    assert.ok(text.includes('lines(filter: OrderFilter!): [OrderLine!]'));
+    assert.ok(text.includes('type OrderLine {'));
+  });
+
+  test('[5.11.2] a name GraphQL does not take is refused as the class is defined', () => {
+    const error = testTool.errorOf(() => {
+      @GraphqlName('Order-Filter')
+      class WrongDto {
+        @Field('string') a!: string;
+      }
+      return WrongDto;
+    });
+    assert.equal((error as DeveloperError).code, 'leyyo.graphql.invalid-name');
+  });
+});
+
+describe('[5.12] an SDL against the schema of the code', () => {
+  class StockDto {
+    @Field('string') sku!: string;
+    @Field('leyyo.core.Integer') @Integer({ min: 0, max: 1000 }) count!: number;
+  }
+  setFqn(StockDto, 'velo.stock.StockDto');
+
+  @GraphqlResolver()
+  class StockResolver {
+    @GraphqlQuery() @Output(StockDto) stock(): undefined {
+      return undefined;
+    }
+  }
+
+  const schema = schemaBuilder.build([StockResolver]);
+
+  test('[5.12.1] a resolver field nullable at its top, extensions and federation definitions break nothing', () => {
+    const sdl = [
+      'extend schema @link(url: "https://specs.apollo.dev/federation/v2.5", import: ["@key"])',
+      'scalar _FieldSet',
+      'directive @key(fields: _FieldSet!) repeatable on OBJECT',
+      'type Stock @key(fields: "sku") { sku: String! count: Int! }',
+      'extend type Query { stock: Stock! }',
+    ].join('\n');
+    testMatch.same(
+      graphqlSdl.breakingChanges(sdl, schema).map((c) => c.description),
+      [],
+    );
+    assert.ok(graphqlSdl.schemaOf(sdl).getQueryType()?.getFields()['stock'] !== undefined);
+  });
+
+  test('[5.12.2] a missing field or another type is a breaking change', () => {
+    const sdl =
+      'type Stock { sku: String! count: Int! branch: String }\ntype Query { stock: Stock }';
+    const changes = graphqlSdl.breakingChanges(sdl, schema);
+    assert.equal(changes.length, 1);
+    assert.equal(changes[0]?.type, 'FIELD_REMOVED');
   });
 });

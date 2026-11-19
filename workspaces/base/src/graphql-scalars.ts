@@ -23,8 +23,8 @@ const BUILT_IN: Readonly<Record<string, string>> = {
   Float: 'number',
   // An Int is a 32-bit integer: a safe integer fits it.
   Int: 'leyyo.core.Integer',
-  // An id of text or integer is sent as a text.
-  ID: 'string',
+  // An id is a text or an integer (as `EntityId`), which the schema builder writes as `ID` again.
+  ID: 'leyyo.core.PlainText | leyyo.core.Integer',
   DateTime: 'date',
   Long: 'bigint',
   JSON: 'unknown',

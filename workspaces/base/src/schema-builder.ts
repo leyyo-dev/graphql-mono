@@ -51,11 +51,13 @@ import {
 import { docOf, SchemaBuilder as JsonSchemaBuilder, type JsonSchema } from '@leyyo/doc';
 import { graphqlEnum } from './graphql-enum.ts';
 import {
+  graphqlNameOf,
   isGraphqlInterface,
   resolversOf,
   resolverTypeOf,
   type GraphqlEndpoint,
 } from './resolver.ts';
+import { graphqlUnions } from './graphql-unions.ts';
 
 /** Options of `schemaBuilder.build`. */
 export interface SchemaBuildOptions {
@@ -618,7 +620,9 @@ class SchemaBuild {
       return types[members.findIndex((m) => m.node === member)]?.name;
     };
     const type = new GraphQLUnionType({
-      name: this._name(types.map((t) => t.name).join('Or')),
+      name: this._name(
+        graphqlUnions.nameOf(members.map((m) => m.cls)) ?? types.map((t) => t.name).join('Or'),
+      ),
       types,
       resolveType: typeOf,
     });
@@ -806,8 +810,11 @@ class SchemaBuild {
     if (known !== undefined) {
       return known as GraphQLObjectType | GraphQLInterfaceType | GraphQLInputObjectType;
     }
-    const base = this._className(cls, node);
-    const name = this._name(direction === 'input' ? `${base}Input` : base);
+    // A name given with `@GraphqlName` is taken as it is, in both directions; a generic type is
+    // always named after its arguments.
+    const own = node.args.length === 0 ? graphqlNameOf(cls) : undefined;
+    const base = own ?? this._className(cls, node);
+    const name = this._name(own ?? (direction === 'input' ? `${base}Input` : base));
     const common = {
       name,
       ...this._typeDescription(cls),

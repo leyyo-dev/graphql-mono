@@ -209,6 +209,46 @@ const valueTypeDef = builtin('leyyo.graphql.GraphqlValueType', () =>
  */
 export const GraphqlValueType = valueTypeDef.factory(() => valueTypeDef.decorate(undefined));
 
+/** The GraphQL name of a type: `GraphQL`'s form, a letter or `_` first, then letters, digits or `_`. */
+const GRAPHQL_NAME = /^[_A-Za-z][_0-9A-Za-z]*$/;
+
+const nameDef = builtin('leyyo.graphql.GraphqlName', () =>
+  registry.define<string>({
+    fqn: 'leyyo.graphql.GraphqlName',
+    targets: ['class'],
+    // A name belongs to one type: a subclass is another type and gets its own.
+    inherit: 'none',
+    validate: (name) => {
+      if (!GRAPHQL_NAME.test(name) || name.startsWith('__')) {
+        throw new DeveloperError(
+          'leyyo.graphql.invalid-name',
+          `@GraphqlName('${name}') is no GraphQL name`,
+          {
+            name,
+            hint: 'A GraphQL name is a letter or _ followed by letters, digits or _, and never starts with __ (reserved for introspection).',
+            fix: "Give a name such as @GraphqlName('OrderFilter').",
+          },
+        );
+      }
+    },
+  }),
+);
+
+/**
+ * Gives the GraphQL type of a DTO class its name as it is, instead of the short name of its FQN
+ * (and `Input` for an input): `@GraphqlName('OrderFilter') class OrderFilterDto` is
+ * `input OrderFilter`. For a schema that must keep the names it has (code made from an SDL,
+ * `leyyo generate graphql --from`). A name taken by another type still gets a number.
+ * @throws {DeveloperError} `leyyo.graphql.invalid-name` for a name GraphQL does not take.
+ */
+export const GraphqlName = nameDef.factory((name: string) => nameDef.decorate(name));
+
+/** The name `@GraphqlName` gives the class itself; `undefined` without one. */
+export function graphqlNameOf(cls: AnyClass): string | undefined {
+  const [entry] = registry.decoratorsOf(cls, { def: nameDef });
+  return entry?.options as string | undefined;
+}
+
 /**
  * The DTOs of the paging contract (`pag`) of `@leyyo/common-http`, which the base serves as
  * `HttpPagination` and `OrderHttpList`: value types by their FQN, so that package needs no

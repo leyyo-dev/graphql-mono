@@ -99,6 +99,17 @@ printSchema(schema);
 Types are named after the last segment of their FQN without `Dto` (`shop.order.OrderDto` →
 `Order`), inputs with `Input`, generics after their arguments (`Page<OrderDto>` → `OrderPage`). A
 name taken by another type gets a number from a counter of the schema (`Order001`).
+`@GraphqlName('OrderFilter')` on a DTO class gives its type that name as it is, as an input too
+(`input OrderFilter`), for a schema that must keep its names (code made from an SDL). A union of
+object types told apart by `variants` of `@leyyo/core` is a GraphQL union named after its members
+(`BikeOrPart`), or as `graphqlUnions.name('SearchResult', [BikeDto, PartDto])` names it; members
+told apart by `variants.define('__typename', undefined, { Bike: BikeDto, Part: PartDto })` are
+found by the `__typename` of a plain value.
+
+`graphqlSdl.breakingChanges(sdl, schema)` compares an SDL with the schema of the code made from it
+(the breaking ones of `findSchemaChanges`, graphql-js), leaving out what the builder does on purpose (a resolver
+field nullable at its top) and the definitions of Apollo Federation; `graphqlSdl.schemaOf(sdl)`
+reads an SDL without checking it (an `extend type Query` of a subgraph defines `Query`).
 
 Scalars come from the field's format (its validator's `primitive`, leyyo/common-mono's
 `docs/type-reflection.md`, "The primitive and the wire form"):

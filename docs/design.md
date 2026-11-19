@@ -50,7 +50,7 @@ meets the types. This holds for every rule below.
    a type without a primitive is the core's `DeveloperError` (`leyyo.core.format.no-primitive`).
    An id of text or integer (`PlainText | Integer`, as `EntityId` is sent) is `ID`. Back from an
    SDL (leyyo/cli-mono [24]), `graphqlScalars.typeOf(name)` gives the type expression of a scalar
-   (`Long` → `bigint`, `Int` → `leyyo.core.Integer`, `Email` → `leyyo.core.Email`); an unknown
+   (`Long` → `bigint`, `Int` → `leyyo.core.Integer`, `ID` → `leyyo.core.PlainText | leyyo.core.Integer`, `Email` → `leyyo.core.Email`); an unknown
    one is `undefined`, written as `unknown` with a `TODO`, never `string`.
 9. Nullability: a type without `undefined` is non-null (`!`); `T | undefined` is nullable.
    A field with a resolver (`@GraphqlQuery`, `@GraphqlMutation`, `@GraphqlField`) is nullable at
@@ -270,6 +270,27 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 resolvable: false)`), not built yet. A pair type served by several subgraphs (the brand service's
   `brandPair`, the bike service's `bike.brand`) is a value type in both, like `HttpPagination`,
   and needs `@shareable` to compose: `PairDto` carries `@GraphqlValueType()` (see "Federation").
+
+### Names as given (2026-11-19, for leyyo/cli-mono todo [24])
+
+Code made from an SDL must give the same schema (the user, 2026-11-19), so a name can be given
+instead of made:
+
+- `@GraphqlName('OrderFilter')` on a DTO class: the name of its type as it is, in both
+  directions (no `Input` added); a generic type is still named after its arguments. A name GraphQL
+  does not take is `leyyo.graphql.invalid-name`; a name taken by another type still gets a number.
+- `graphqlUnions.name('SearchResult', [BikeDto, PartDto])`: a union has no class to carry a
+  decorator, so it is named by its members, in any order, next to their `variants`. One set of
+  members has one name, one name one set (`leyyo.graphql.union-name-conflict`).
+- An SDL union carries no discriminator: its members are told apart by `__typename`
+  (`variants.define('__typename', undefined, { Bike: BikeDto, Part: PartDto })`, a field on the
+  wire only), or by their class when the resolver answers instances.
+- The test of such code compares the SDL with the schema of the code: `graphqlSdl.breakingChanges`
+  answers the changes of `findSchemaChanges` (graphql-js) that break a client of the SDL, but a
+  resolver field nullable at its top (rule 9 above, on purpose) and the definitions of Apollo
+  Federation, which the subgraph's printer adds. Not an equality of the printed SDL: the builder
+  makes resolver fields nullable, and the order of fields and types is its own (the user,
+  2026-11-19).
 
 ### Interfaces (2026-11-19, for leyyo/entity-mono todo [34])
 

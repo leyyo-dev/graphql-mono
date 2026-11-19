@@ -511,6 +511,26 @@ It imports the built package (`dist/index.js`, which registers the resolvers and
 - With `@leyyo/graphql-federation` the file is to be the subgraph SDL with its directives,
   `graphqlFederation.sdl()` (planned: the step calls it once leyyo/cli-mono wires it).
 
+## Names and unions kept from an SDL (2026-11-19, for leyyo/cli-mono [24])
+
+**Situation.** The parts supplier's subgraph has an SDL its clients rely on: `input PartFilter`
+(no `Input` at its end) and `union SearchResult = Bike | Part`. Code made from it must give these
+names back, or every client query breaks.
+
+**In NestJS.** Code-first names come from the class (`@InputType('PartFilter')`); a union is
+`createUnionType({ name, types, resolveType })`, its `resolveType` written by hand.
+
+**What Leyyo offers.** `@GraphqlName('PartFilter')` names a DTO's type as it is, as an input too;
+`graphqlUnions.name('SearchResult', [BikeDto, PartDto])` names a union by its members, which
+`variants` of `@leyyo/core` tell apart (`__typename` for code made from an SDL). `graphqlSdl.
+breakingChanges(sdl, schema)` checks that the schema of the code keeps the SDL.
+
+**What it brings.**
+
+- No `resolveType` to write: the union finds a value's type by its class or its `__typename`.
+- A name GraphQL refuses fails as the class is defined; one union has one name.
+- The test of code made from an SDL fails on any field, argument or type a client would miss.
+
 ## An Angular GraphQL client with the enum translation (planned, todo [2])
 
 **Situation.** An Angular front end calls the GraphQL endpoints of several services and must see

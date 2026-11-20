@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphql",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "description": "GraphQL for the Leyyo platform: resolvers on the DI of @leyyo/core, their schema, and their validators, pipes and middleware in the graphql context",
   "keywords": [
     "leyyo",
@@ -63,6 +63,7 @@
     "@leyyo/core": "^2.0.47",
     "@leyyo/doc": "^2.0.0",
     "@leyyo/http": "^2.0.0",
+    "@leyyo/rule-validator": "^2.0.5",
     "@leyyo/security": "^2.0.0",
     "@leyyo/server": "^2.0.0",
     "@leyyo/test": "^2.0.0",

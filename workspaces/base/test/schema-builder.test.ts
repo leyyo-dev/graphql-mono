@@ -18,6 +18,7 @@ import {
   Output,
   setFqn,
   variants,
+  type AnyClass,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { HttpList, HttpPagination, PageQuery } from '@leyyo/common-http';
@@ -43,6 +44,7 @@ import {
   isGraphqlValueType,
   schemaBuilder,
 } from '@leyyo/graphql';
+import { MaxLength } from '@leyyo/rule-validator';
 
 // samet-define:literal
 const ITEMS = ['pending', 'in-progress', '2fa'] as const;
@@ -122,6 +124,42 @@ function block(head: string): string {
   const start = sdl.indexOf(`${head} {`);
   assert.ok(start >= 0, head);
   return sdl.slice(start, sdl.indexOf('}', start) + 1);
+}
+
+/**
+ * The input type of `dto` in the SDL of a mutation that takes it, and the definitions of the
+ * format scalars it names, as a schema prints them.
+ */
+function inputSdlOf(dto: AnyClass, requestFqn: string): string {
+  class RequestDto {
+    @Field(dto) value!: unknown;
+  }
+  setFqn(RequestDto, requestFqn);
+
+  @GraphqlResolver()
+  class RequestResolver {
+    @GraphqlQuery() @Output('boolean') isOpen(): boolean {
+      return true;
+    }
+
+    @GraphqlMutation() @Input(RequestDto) @Output('boolean') save(): boolean {
+      return true;
+    }
+  }
+
+  const text = printSchema(schemaBuilder.build([RequestResolver]));
+  const start = text.indexOf(`input ${dto.name.replace(/Dto$/, '')}Input {`);
+  const input = text.slice(start, text.indexOf('\n}', start) + 2);
+  const scalars = [...input.matchAll(/: (\w+)!?$/gm)]
+    .map((m) => m[1] ?? '')
+    .filter((name) => text.includes(`scalar ${name} @specifiedBy`))
+    .map((name) => {
+      const at = text.indexOf(`scalar ${name}`);
+      const from = text.lastIndexOf('"""', text.lastIndexOf('"""', at) - 1);
+      const end = text.indexOf('\n', at);
+      return text.slice(from, end === -1 ? undefined : end);
+    });
+  return [input, ...scalars].join('\n\n');
 }
 
 describe('[5.1] schema', () => {
@@ -705,6 +743,45 @@ describe('[5.8] scalars from formats', () => {
         undefined,
       ],
     );
+  });
+
+  test('[5.8.5] a format type is its scalar, its validator alone a String; both say their format (site validators)', () => {
+    class PersonDto {
+      @Field('leyyo.core.Email') email!: string;
+      @Field('string') @Email() emailAsSent!: string;
+    }
+    setFqn(PersonDto, 'velo.people.Person');
+    const sdl = inputSdlOf(PersonDto, 'velo.people.PersonRequest');
+    const expected =
+      // leyyo-sample-start: graphql#1
+      `input PersonInput {
+  """Format email"""
+  email: Email!
+
+  """Format email"""
+  emailAsSent: String!
+}
+
+"""An email address: a local part, @ and a domain in lower case"""
+scalar Email @specifiedBy(url: "https://www.rfc-editor.org/rfc/rfc5321#section-4.1.2")`;
+    // leyyo-sample-end
+    assert.equal(sdl, expected);
+  });
+
+  test('[5.8.6] a constraint has no keyword in GraphQL; its rule is the field description (site validators)', () => {
+    class BikeModelDto {
+      @Field('string') @MaxLength(200) name!: string;
+    }
+    setFqn(BikeModelDto, 'velo.catalog.BikeModel');
+    const sdl = inputSdlOf(BikeModelDto, 'velo.catalog.BikeModelRequest');
+    const expected =
+      // leyyo-sample-start: graphql#2
+      `input BikeModelInput {
+  """Length at most 200"""
+  name: String!
+}`;
+    // leyyo-sample-end
+    assert.equal(sdl, expected);
   });
 });
 

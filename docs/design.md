@@ -80,10 +80,12 @@ meets the types. This holds for every rule below.
   (`UnsupportedMediaTypeError` of `@leyyo/core`). Without `Content-Type` only a body that is an
   object already passes: an in-process dispatch (the service's own bulk drops `Content-Type`);
   a network request without one has no parsed body.
-- The W3C `baggage` of the caller is read only when the HTTP server trusts its callers
+- The headers of the caller are read by `propagation.fromInbound` of `@leyyo/core`: the trace
+  context always, the W3C `baggage` only from a trusted caller. The transport's own setting wins
   (`HttpServerProvider.isBaggageTrusted`: `.http({ isBaggageTrusted })`, else
-  `SERVER_IS_BAGGAGE_TRUSTED`), the same decision as the server's own routes; otherwise only the
-  trace context (`tracing.extract`). The same holds for `graphqlWs`, on the headers of the upgrade.
+  `SERVER_IS_BAGGAGE_TRUSTED`, the same as the server's own routes); without one
+  `PROPAGATION_TRUSTED_KINDS` of `@leyyo/core` decides (none by default). The same holds for
+  `graphqlWs`, on the headers of the upgrade.
 - `GraphqlHttpHost` (next to `HttpServerHost` in the container) mounts the runtime of every
   `@GraphqlResolver` at `/graphql` at bootstrap, before the server starts, as `OpenApiHost` of
   leyyo/doc-mono does; nothing without resolvers, `leyyo.graphql.no-server` without a server.

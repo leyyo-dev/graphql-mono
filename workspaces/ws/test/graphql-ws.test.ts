@@ -390,6 +390,28 @@ describe('[2.3] guards of the connection', () => {
       config.load({ sources: [testTool.source()] });
     }
   });
+
+  test('[2.3.7] without a setting of the HTTP server, PROPAGATION_TRUSTED_KINDS with graphql decides', async () => {
+    const tenantOf = async (): Promise<unknown> => {
+      const client = clientOf({}, { baggage: 'ws_test.Tenant.tenantId=%22t-9%22' });
+      const payloads = await all(client.iterate({ query: '{ tenant }' }));
+      await client.dispose();
+      return payloads;
+    };
+    try {
+      config.$testReset();
+      config.load({ sources: [testTool.source({ PROPAGATION_TRUSTED_KINDS: 'event' }, 'env')] });
+      testMatch.same(await tenantOf(), [{ data: { tenant: 'none' } }]);
+      config.$testReset();
+      config.load({
+        sources: [testTool.source({ PROPAGATION_TRUSTED_KINDS: 'event;graphql' }, 'env')],
+      });
+      testMatch.same(await tenantOf(), [{ data: { tenant: 't-9' } }]);
+    } finally {
+      config.$testReset();
+      config.load({ sources: [testTool.source()] });
+    }
+  });
 });
 
 describe('[2.4] failures', () => {

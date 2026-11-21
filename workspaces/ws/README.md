@@ -71,8 +71,9 @@ drains.
   headers on a WebSocket), and `@Authenticate` of `@leyyo/security` and the caller middleware read
   it. A header the upgrade request has (set by a gateway) is never replaced. The correlation id and
   the trace context come from the same headers; the baggage (the context fields marked
-  `propagate`) only when the HTTP server trusts its callers (`isBaggageTrusted` of `.http(...)`,
-  else `SERVER_IS_BAGGAGE_TRUSTED`, off by default), as for its routes.
+  `propagate`) only when the HTTP server trusts its callers, as for its routes: the transport's
+  own setting wins (`isBaggageTrusted` of `.http(...)`, else `SERVER_IS_BAGGAGE_TRUSTED`); without
+  one `PROPAGATION_TRUSTED_KINDS` of `@leyyo/core` decides (none by default).
 - Options of `mount`: `path` (`/graphql`), `allowedOrigins` (a browser of another origin gets 403;
   without a list only a browser of the upgrade's own origin, its `Host`, connects),
   `credentialHeaders` (`['authorization']`), `maxOperations` (100 at once per connection; one more

@@ -59,9 +59,10 @@ every `@GraphqlResolver` is served at `/graphql`.
   CORS preflight, is answered 415 (`UnsupportedMediaTypeError`) and never runs, so a page of
   another site cannot run a mutation with the user's cookies.
 - The caller's W3C `baggage` (the context fields marked `propagate`) is read into the operation
-  only when the HTTP server trusts its callers, as for its own routes: `isBaggageTrusted` of
-  `.http(...)`, else `SERVER_IS_BAGGAGE_TRUSTED`, off by default. The trace context
-  (`traceparent`) is read either way.
+  only when the HTTP server trusts its callers, as for its own routes. The transport's own setting
+  wins (`isBaggageTrusted` of `.http(...)`, else `SERVER_IS_BAGGAGE_TRUSTED`); without one
+  `PROPAGATION_TRUSTED_KINDS` of `@leyyo/core` decides (none by default; operations run as
+  `graphql`). The trace context (`traceparent`) is read either way.
 - `application/graphql-response+json`: 200 with `data`, else the status of the first error; a
   client that asks only for `application/json` gets 200.
 - A client that accepts `multipart/mixed` gets an answer with `@defer` or `@stream` in parts

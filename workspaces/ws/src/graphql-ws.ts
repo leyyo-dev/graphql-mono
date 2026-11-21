@@ -8,7 +8,6 @@ import {
   propagation,
   provider,
   setupError,
-  tracing,
   type CallRequest,
   type HandlerContext,
 } from '@leyyo/core';
@@ -90,8 +89,10 @@ export interface GraphqlWs {
    * `CALL_REQUEST`: the headers of the upgrade request, and of the client's `connection_init`
    * payload (`{ authorization: 'Bearer ...' }`) only the `credentialHeaders` the upgrade request
    * lacks, so `@Authenticate` and the caller middleware read them. The caller's W3C `baggage` is
-   * read into the operation only when the HTTP server trusts it (`isBaggageTrusted` of
-   * `.http(...)`, else `SERVER_IS_BAGGAGE_TRUSTED`, off by default); the trace context either way.
+   * read into the operation only when the HTTP server trusts it: its own setting wins
+   * (`isBaggageTrusted` of `.http(...)`, else `SERVER_IS_BAGGAGE_TRUSTED`); without one
+   * `PROPAGATION_TRUSTED_KINDS` of `@leyyo/core` decides (none by default). The trace context is
+   * read either way.
    * @throws {DeveloperError} `leyyo.graphql.no-server` when no HTTP server is attached,
    * `leyyo.http.upgrade-unsupported` for a server that cannot upgrade.
    */
@@ -478,7 +479,8 @@ class GraphqlWsImpl implements GraphqlWs {
 
   /**
    * The correlation id and the trace context of the caller, in the operation's context; its
-   * propagated fields (W3C baggage) only when the HTTP server trusts its callers, as its routes.
+   * propagated fields (W3C baggage) only from a trusted caller (`propagation.fromInbound`): the
+   * HTTP server's setting when it has one, as its routes, else `PROPAGATION_TRUSTED_KINDS`.
    */
   private _prepare(
     http: HttpServerProvider,
@@ -490,11 +492,7 @@ class GraphqlWsImpl implements GraphqlWs {
       if (given !== undefined) {
         asl.setCorrelationId(given);
       }
-      if (http.isBaggageTrusted) {
-        propagation.fromHeaders(values.callRequest.headers);
-      } else {
-        tracing.extract(values.callRequest.headers);
-      }
+      propagation.fromInbound(values.callRequest.headers, { trusted: http.isBaggageTrusted });
     };
   }
 

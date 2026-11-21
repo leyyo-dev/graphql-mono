@@ -6,7 +6,6 @@ import {
   propagation,
   provider,
   setupError,
-  tracing,
   UnsupportedMediaTypeError,
   type BaseError,
 } from '@leyyo/core';
@@ -50,8 +49,9 @@ export interface GraphqlHttp {
    * answered 415 (`UnsupportedMediaTypeError`), so a page of another site cannot run a mutation
    * with the user's cookies. A request without `Content-Type` passes only with a parsed body, as
    * the service's own bulk dispatches one in the process. The caller's W3C `baggage` is read into
-   * the operation only when the HTTP server trusts it (`isBaggageTrusted` of `.http(...)`, else
-   * `SERVER_IS_BAGGAGE_TRUSTED`, off by default); the trace context is read either way.
+   * the operation only when the HTTP server trusts it: its own setting wins (`isBaggageTrusted` of
+   * `.http(...)`, else `SERVER_IS_BAGGAGE_TRUSTED`); without one `PROPAGATION_TRUSTED_KINDS` of
+   * `@leyyo/core` decides (none by default). The trace context is read either way.
    * @throws {DeveloperError} `leyyo.graphql.no-server` when no HTTP server is attached.
    */
   mount(runtime: GraphqlRuntime, options?: GraphqlHttpOptions): readonly HttpProviderRoute[];
@@ -132,14 +132,10 @@ class GraphqlHttpImpl implements GraphqlHttp {
         asl.setCorrelationId(given);
       }
       correlation.toHeaders(headers);
-      // The fields another service propagated (W3C baggage), through their rules, only from a
-      // trusted caller (`isBaggageTrusted` of the HTTP server, as its own routes); the caller's
-      // trace context is read either way.
-      if (server.isBaggageTrusted) {
-        propagation.fromHeaders(request.headers);
-      } else {
-        tracing.extract(request.headers);
-      }
+      // The caller's trace context, and the fields another service propagated (W3C baggage) only
+      // from a trusted caller: `isBaggageTrusted` of the HTTP server when set, as its own routes,
+      // else `PROPAGATION_TRUSTED_KINDS` of @leyyo/core.
+      propagation.fromInbound(request.headers, { trusted: server.isBaggageTrusted });
     }, [
       [HTTP_REQUEST, request],
       [CALL_REQUEST, request],

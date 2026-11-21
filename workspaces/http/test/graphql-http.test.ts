@@ -310,6 +310,26 @@ describe('[2.4] propagation', () => {
     });
     testMatch.same(bodyOf(reply), { data: { tenant: 't-5' } });
   });
+
+  test('[2.4.4] without a setting of the HTTP server, PROPAGATION_TRUSTED_KINDS with graphql decides', async () => {
+    const call = () =>
+      server().inject({
+        method: 'POST',
+        path: '/notes-api/graphql',
+        headers: { baggage: 'http_test.Tenant.tenantId=%22t-6%22' },
+        body: { query: '{ tenant }' },
+      });
+    config.$testReset();
+    config.load({ sources: [testTool.source({ PROPAGATION_TRUSTED_KINDS: 'event' }, 'env')] });
+    testMatch.same(bodyOf(await call()), { data: { tenant: '' } });
+    httpServer.$testReset();
+    provider.$testClear('http-server');
+    config.$testReset();
+    config.load({
+      sources: [testTool.source({ PROPAGATION_TRUSTED_KINDS: 'event;graphql' }, 'env')],
+    });
+    testMatch.same(bodyOf(await call()), { data: { tenant: 't-6' } });
+  });
 });
 
 describe('[2.5] answers in parts', () => {

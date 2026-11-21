@@ -4,7 +4,7 @@ import { DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { graphqlEnum, UnknownEnumNameError } from '@leyyo/graphql';
 
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['pending', 'in-progress', 'done', '2fa', 'x-2fa', 'true'] as const;
 type Sample = (typeof ITEMS)[number];
 const SampleItems: readonly [Sample, ...Sample[]] = ITEMS;
@@ -116,7 +116,7 @@ describe('[2.2] to', () => {
     assert.equal(error.params['$status'], 400);
   });
   test('[2.2.4] turns the names of values fixed outside the org back, SET_NULL to SET NULL', () => {
-    // samet-define:literal
+    // leyyo-define:literal
     const ActionItems = ['CASCADE', 'SET NULL', 'NO ACTION', 'always_on'] as const;
     testMatch.same(graphqlEnum.to(ActionItems, 'SET_NULL', 'CASCADE', 'NO_ACTION', 'always_on'), [
       'SET NULL',

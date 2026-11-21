@@ -46,7 +46,7 @@ import {
 } from '@leyyo/graphql';
 import { MaxLength } from '@leyyo/rule-validator';
 
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['pending', 'in-progress', '2fa'] as const;
 type OrderStatus = (typeof ITEMS)[number];
 const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;
@@ -239,7 +239,7 @@ describe('[5.1] schema', () => {
   });
 
   test('[5.1.9] publishes a literal of country codes with the codes as names, and the service starts', () => {
-    // samet-define:literal
+    // leyyo-define:literal
     const CountryItems = ['TR', 'US'] as const;
     defineLiteral(CountryItems, 'shop.Country');
     class AddressDto {
@@ -260,7 +260,7 @@ describe('[5.1] schema', () => {
   });
 
   test('[5.1.10] publishes values fixed outside the org with their own names, SET NULL as SET_NULL', () => {
-    // samet-define:literal
+    // leyyo-define:literal
     const OnDeleteItems = ['CASCADE', 'SET NULL', 'RESTRICT'] as const;
     defineLiteral(OnDeleteItems, 'shop.OnDelete');
     class RelationDto {

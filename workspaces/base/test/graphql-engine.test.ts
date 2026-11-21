@@ -57,7 +57,7 @@ import {
   type GraphqlRuntime,
 } from '@leyyo/graphql';
 
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['pending', 'in-progress'] as const;
 type TaskStatus = (typeof ITEMS)[number];
 const TaskStatusItems: readonly [TaskStatus, ...TaskStatus[]] = ITEMS;

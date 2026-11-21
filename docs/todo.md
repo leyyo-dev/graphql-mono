@@ -14,7 +14,7 @@ Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
 
 - [5][mid] `docs/design.md` mentions `@defer` / `@stream` only in the gateway-bulk note (they work
   over HTTP `multipart/mixed` and WebSocket), does not list `@GraphqlSubscription`, and shows
-  `EntityResolver(Product)` without `@GraphqlResolver(Product)`.
+  `EntityResolver(Bike)` without `@GraphqlResolver(Bike)`.
 - [6][mid] The hint of `leyyo.graphql.invalid-name` (`workspaces/base/src/resolver.ts` near 72)
   suggests `@GraphqlQuery({ name: 'orders' })`, but the decorator takes a plain string: the hint
   leads to code that does not compile.

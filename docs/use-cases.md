@@ -10,7 +10,7 @@ today, what Leyyo offers, and why it is shaped this way. The decisions themselve
 
 **Situation.** A service already has a REST API with DTOs, validation rules, views and security
 middleware. The front end team now wants GraphQL for one screen that joins orders, customers and
-products. Nobody wants to describe the same shapes and rules a second time.
+bikes. Nobody wants to describe the same shapes and rules a second time.
 
 **In NestJS.** `@nestjs/graphql` with code-first is mature and widely used. But its types are
 their own: `@ObjectType()`, `@InputType()` and `@Field(() => Int)` sit next to the
@@ -277,7 +277,7 @@ which a browser cannot send cross-site without a preflight.
 
 ## `@defer` and `@stream`
 
-**Situation.** A product page shows the product at once and its reviews a second later. With one
+**Situation.** A bike page shows the bike at once and its reviews a second later. With one
 answer the page waits for the slowest field.
 
 **In NestJS.** Apollo Server supports incremental delivery only experimentally, behind a
@@ -440,14 +440,14 @@ entity's repository; each relation is typed as its pair (`brand: BrandPair`, imp
 `interface Pair`) and gets a batch field for the full record (`brandRecord`):
 
 ```ts
-@GraphqlResolver(Product)
-export class ProductResolver extends EntityResolver(Product) {}
+@GraphqlResolver(Bike)
+export class BikeResolver extends EntityResolver(Bike) {}
 ```
 
 **What it brings.**
 
-- `product(id)`, `products`, `productsFilter`, `productPairs`, `productPairsOf(ids)`,
-  `productPair(id)`, `createProduct`, ... with the same rules as `EntityController` of REST.
+- `bike(id)`, `bikes`, `bikesFilter`, `bikePairs`, `bikePairsOf(ids)`,
+  `bikePair(id)`, `createProduct`, ... with the same rules as `EntityController` of REST.
 - One front-end component renders any pair (`... on Pair`), and codegen sees each entity's pair
   type.
 - Own fields go on the subclass; a standard one changes by overriding its method.

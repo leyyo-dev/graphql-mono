@@ -228,11 +228,11 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 
 - `@leyyo/entity-graphql` in `workspaces/graphql` of leyyo/entity-mono, next to
   `@leyyo/entity-http`; peers `@leyyo/entity` and `@leyyo/graphql`.
-- Written like `EntityController`: `class ProductResolver extends EntityResolver(Product) {}`
+- Written like `EntityController`: `class BikeResolver extends EntityResolver(Bike) {}`
   serves every standard field; own fields go on the subclass, a standard one changes by
   overriding its method.
-- GraphQL names, the entity's in camelCase: queries `product(id)`, `products(limit, offset)`,
-  `productsFilter(where, orderBy, query, limit, offset)`, `productPairs(query, limit)`; mutations
+- GraphQL names, the entity's in camelCase: queries `bike(id)`, `bikes(limit, offset)`,
+  `bikesFilter(where, orderBy, query, limit, offset)`, `bikePairs(query, limit)`; mutations
   `createProduct`, `replaceProduct(id, revision, ...)`, `patchProduct(id, revision, ...)`,
   `removeProduct(id)`, `cloneProduct(id, ...)`. Lists answer `HttpList` of the view.
 - Relations (pairs since 2026-11-19, leyyo/entity-mono todo [34], the user's decision: pairs are a
@@ -260,10 +260,10 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   it; inputs keep `{ id }`). It only hands on what `repo.views` filled, one read per target entity
   through the pair cache or the remote's `pairsOf`; it reads nothing itself. Each relation also
   keeps its batch field `brandRecord: Brand`, one `getMany` per operation, for the full view.
-- Pair queries, as the pair routes of `@leyyo/entity-http`: `productPairs(query, limit, offset)`
-  (the `suggest` scope, only the pair fields read), `productPairsOf(ids)` (at most 1000, in the
+- Pair queries, as the pair routes of `@leyyo/entity-http`: `bikePairs(query, limit, offset)`
+  (the `suggest` scope, only the pair fields read), `bikePairsOf(ids)` (at most 1000, in the
   order of the ids, a missing or hidden record left out, `pagination` empty) and
-  `productPair(id)`, answering `ProductPair`. In a pair query the nested relations of a pair type
+  `bikePair(id)`, answering `BikePair`. In a pair query the nested relations of a pair type
   are `null`: they are filled where a view embeds the pair. Portions stay out of GraphQL.
 - Federation: a pair type stays a local value type, not an entity stub, also for a relation to
   another service's entity: its keys come from this service's pair cache, so the router has

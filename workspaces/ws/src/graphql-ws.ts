@@ -22,7 +22,7 @@ import {
   type GraphqlRequest,
   type GraphqlRuntime,
 } from '@leyyo/graphql';
-import { HttpServerProvider } from '@leyyo/server';
+import { HttpServerProvider, originCheck } from '@leyyo/server';
 import { GraphQLError, parse, type ExecutionArgs } from 'graphql';
 import { CloseCode, handleProtocols, makeServer, type ServerOptions } from 'graphql-ws';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
@@ -387,23 +387,7 @@ class GraphqlWsImpl implements GraphqlWs {
     request: IncomingMessage,
     origins: ReadonlySet<string> | undefined,
   ): boolean {
-    const { origin, host } = request.headers;
-    if (origin === undefined) {
-      return true;
-    }
-    if (origins !== undefined) {
-      return origins.has(origin);
-    }
-    if (host === undefined) {
-      return false;
-    }
-    try {
-      // The Host header read with the origin's scheme, so a default port written out matches.
-      const given = new URL(origin);
-      return given.host === new URL(`${given.protocol}//${host}`).host;
-    } catch {
-      return false;
-    }
+    return originCheck.isAllowed(request.headers.origin, request.headers.host, origins);
   }
 
   /**

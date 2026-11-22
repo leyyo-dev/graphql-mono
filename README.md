@@ -34,7 +34,7 @@ and middleware (enrichers, checks, interceptors, security) in the `graphql` cont
 HTTP behind the gateway, subscriptions over WebSocket. Each workspace versions on its own.
 
 The design is in [`docs/design.md`](docs/design.md), what is still to build in
-[`docs/todo.md`](docs/todo.md).
+`docs/todo.md` of leyyo/common-mono.
 
 | Workspace          | Folder                          | Package                     | What it is                                                           |
 | ------------------ | ------------------------------- | --------------------------- | -------------------------------------------------------------------- |

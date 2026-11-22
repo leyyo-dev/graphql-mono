@@ -3,7 +3,7 @@
 Leyyo monorepo of GraphQL (the leyyo `mon` rules). The base package `@leyyo/graphql` lives in
 `workspaces/base`; every other package is `@leyyo/graphql-{role}` in `workspaces/{role}`. The
 root `workspaces` field lists them in build order. The design and its decisions are in
-`docs/design.md`, what is still to build in `docs/todo.md`. The developer tools (version, commit,
+`docs/design.md`, what is still to build in `docs/todo.md` of leyyo/common-mono. The developer tools (version, commit,
 publish, banner) come from the global leyyo CLI (`npm i -g @leyyo/cli-runner`); nothing a CI runs
 needs it.
 

@@ -27,7 +27,7 @@
 
 GraphQL for the Leyyo platform: resolvers on the DI of `@leyyo/core`, the schema built from their
 DTOs, and their validators, pipes and middleware in the `graphql` context. What is still to build
-is in the repository's `docs/todo.md`.
+is in `docs/todo.md` of leyyo/common-mono.
 
 ```bash
 npm install @leyyo/core @leyyo/graphql

@@ -4,9 +4,12 @@ The decisions are in `docs/design.md`; this file lists what is still to build or
 
 ## Later
 
-- [2][low] Write the Angular client (postponed 2026-11-06 to a later phase; the org's Angular
-  library does not exist yet): the GraphQL client over `HttpClient`, with the enum translation
-  link.
+- [2][low] Write the Angular client: the GraphQL client over `HttpClient`, with the enum
+  translation link. Postponed 2026-11-06; on 2026-11-22 the user kept it waiting: leyyo has no
+  Angular project yet (no library, no application), so the client has no package to live in (the
+  org's Angular library would hold it with the interceptors and the translation layer) and no
+  application to use it. Write it with the first leyyo Angular application (e.g. `portal-ng` of
+  the products) or the org's Angular library, whichever comes first.
 
 ## Docs out of date (user, 2026-11-17)
 

@@ -162,8 +162,8 @@ function inputSdlOf(dto: AnyClass, requestFqn: string): string {
   return [input, ...scalars].join('\n\n');
 }
 
-describe('[5.1] schema', () => {
-  test('[5.1.1] makes Query and Mutation of the resolvers, arguments from the input fields', () => {
+describe('schema', () => {
+  test('[graphql-t106] makes Query and Mutation of the resolvers, arguments from the input fields', () => {
     assert.equal(
       block('type Query'),
       [
@@ -176,13 +176,13 @@ describe('[5.1] schema', () => {
     assert.ok(block('type Mutation').includes('saveOrder(order: OrderInput!): Order\n'));
   });
 
-  test('[5.1.2] names a DTO without Dto, as an input with Input', () => {
+  test('[graphql-t107] names a DTO without Dto, as an input with Input', () => {
     assert.ok(block('type Order').includes('customer: Customer!'));
     assert.ok(block('input OrderInput').includes('customer: CustomerInput!'));
     assert.ok(block('input CustomerInput').includes('name: String!'));
   });
 
-  test('[5.1.3] maps scalars, lists, nullability and records', () => {
+  test('[graphql-t108] maps scalars, lists, nullability and records', () => {
     const order = block('type Order');
     for (const line of [
       'id: Float!',
@@ -198,26 +198,26 @@ describe('[5.1] schema', () => {
     assert.ok(sdl.includes('scalar JSON'));
   });
 
-  test('[5.1.4] makes literals enums with GraphQL names', () => {
+  test('[graphql-t109] makes literals enums with GraphQL names', () => {
     assert.equal(
       block('enum OrderStatus'),
       ['enum OrderStatus {', '  PENDING', '  IN_PROGRESS', '  _2FA', '}'].join('\n'),
     );
   });
 
-  test('[5.1.5] leaves @Exclude fields out of output types, keeps them in input types', () => {
+  test('[graphql-t110] leaves @Exclude fields out of output types, keeps them in input types', () => {
     assert.ok(!block('type Order').includes('secret'));
     assert.ok(block('input OrderInput').includes('secret: String!'));
   });
 
-  test('[5.1.6] names a generic type after its arguments', () => {
+  test('[graphql-t111] names a generic type after its arguments', () => {
     assert.ok(block('type OrderPage').includes('items: [Order!]!'));
   });
 
-  test('[5.1.7] adds field resolvers to the type of their resolver, nullable like every resolver field', () => {
+  test('[graphql-t112] adds field resolvers to the type of their resolver, nullable like every resolver field', () => {
     assert.ok(block('type Order').includes('isLate(input: String!): Boolean\n'));
   });
-  test('[5.1.8] makes an id of text or integer the ID scalar', () => {
+  test('[graphql-t113] makes an id of text or integer the ID scalar', () => {
     class KeyDto {
       @Field('leyyo.core.PlainText | leyyo.core.Integer') id!: string | number;
       @Field('string | leyyo.core.Integer | undefined') parentId?: string | number;
@@ -238,7 +238,7 @@ describe('[5.1] schema', () => {
     );
   });
 
-  test('[5.1.9] publishes a literal of country codes with the codes as names, and the service starts', () => {
+  test('[graphql-t114] publishes a literal of country codes with the codes as names, and the service starts', () => {
     // leyyo-define:literal
     const CountryItems = ['TR', 'US'] as const;
     defineLiteral(CountryItems, 'shop.Country');
@@ -259,7 +259,7 @@ describe('[5.1] schema', () => {
     );
   });
 
-  test('[5.1.10] publishes values fixed outside the org with their own names, SET NULL as SET_NULL', () => {
+  test('[graphql-t115] publishes values fixed outside the org with their own names, SET NULL as SET_NULL', () => {
     // leyyo-define:literal
     const OnDeleteItems = ['CASCADE', 'SET NULL', 'RESTRICT'] as const;
     defineLiteral(OnDeleteItems, 'shop.OnDelete');
@@ -283,8 +283,8 @@ describe('[5.1] schema', () => {
   });
 });
 
-describe('[5.2] names', () => {
-  test('[5.2.1] numbers a clashing name from 001 up, one counter per schema', () => {
+describe('names', () => {
+  test('[graphql-t116] numbers a clashing name from 001 up, one counter per schema', () => {
     class ACustomerDto {
       @Field('string') a!: string;
     }
@@ -341,7 +341,7 @@ describe('[5.2] names', () => {
     );
   });
 
-  test('[5.2.2] names a generic with an unnamed argument Generics001', () => {
+  test('[graphql-t117] names a generic with an unnamed argument Generics001', () => {
     @GraphqlResolver()
     class GenericResolver {
       @GraphqlQuery()
@@ -356,7 +356,7 @@ describe('[5.2] names', () => {
     assert.ok(text.includes('type Generics001 {\n  items: [JSON!]!'));
   });
 
-  test('[5.2.3] numbers a type that takes a reserved name', () => {
+  test('[graphql-t118] numbers a type that takes a reserved name', () => {
     class QueryDto {
       @Field('string') q!: string;
     }
@@ -373,8 +373,8 @@ describe('[5.2] names', () => {
   });
 });
 
-describe('[5.4] views and field access', () => {
-  test('[5.4.1] makes fields the output pipeline may leave out nullable, the others not', () => {
+describe('views and field access', () => {
+  test('[graphql-t119] makes fields the output pipeline may leave out nullable, the others not', () => {
     const NoteView = defineView('schema_test.NoteView', 'admin');
     class NoteDto {
       @Field('string') title!: string;
@@ -405,8 +405,8 @@ describe('[5.4] views and field access', () => {
   });
 });
 
-describe('[5.5] lists', () => {
-  test('[5.5.1] serves a paged list of common-http, its paging arguments with their defaults', () => {
+describe('lists', () => {
+  test('[graphql-t120] serves a paged list of common-http, its paging arguments with their defaults', () => {
     @GraphqlResolver()
     class ListResolver {
       @GraphqlQuery()
@@ -458,8 +458,8 @@ describe('[5.5] lists', () => {
   });
 });
 
-describe('[5.6] rules and documents', () => {
-  test('[5.6.1] shows the rules, descriptions and deprecations of the JSON Schema', () => {
+describe('rules and documents', () => {
+  test('[graphql-t121] shows the rules, descriptions and deprecations of the JSON Schema', () => {
     const Name = defineValidator({
       fqn: 'schema_test.Name',
       message: 'Must be a name',
@@ -516,7 +516,7 @@ describe('[5.6] rules and documents', () => {
       maxLength: 50,
     });
   });
-  test('[5.6.2] gives a field the type a pipe sends, on the side of the pipe only', () => {
+  test('[graphql-t122] gives a field the type a pipe sends, on the side of the pipe only', () => {
     const AsText = definePipe({
       fqn: 'schema_test.AsText',
       mode: 'response',
@@ -555,8 +555,8 @@ describe('[5.6] rules and documents', () => {
   });
 });
 
-describe('[5.3] mistakes', () => {
-  test('[5.3.1] refuses resolvers without a query', () => {
+describe('mistakes', () => {
+  test('[graphql-t123] refuses resolvers without a query', () => {
     @GraphqlResolver()
     class MutationOnlyResolver {
       @GraphqlMutation() run(): undefined {
@@ -570,8 +570,8 @@ describe('[5.3] mistakes', () => {
   });
 });
 
-describe('[5.7] unions', () => {
-  test('[5.7.1] a union of object types told apart is a GraphQL union in answers', () => {
+describe('unions', () => {
+  test('[graphql-t124] a union of object types told apart is a GraphQL union in answers', () => {
     class CarDto {
       @Field("'car'") type = 'car' as const;
       @Field('string') model!: string;
@@ -605,7 +605,7 @@ describe('[5.7] unions', () => {
     assert.equal(resolve(Object.assign(new CarDto(), { model: 'm' })), 'Car');
   });
 
-  test('[5.7.2] a union named by its members keeps its name; __typename tells plain values apart', () => {
+  test('[graphql-t125] a union named by its members keeps its name; __typename tells plain values apart', () => {
     class BikeDto {
       @Field('string') model!: string;
     }
@@ -643,7 +643,7 @@ describe('[5.7] unions', () => {
   });
 });
 
-describe('[5.8] scalars from formats', () => {
+describe('scalars from formats', () => {
   // Velo: an e-bike of the rental fleet and the branch ledger it is booked in.
   defineValidator({
     fqn: 'velo.rental.IsFleetSerial',
@@ -680,7 +680,7 @@ describe('[5.8] scalars from formats', () => {
 
   const text = printSchema(schemaBuilder.build([RentalResolver]));
 
-  test('[5.8.1] an integer is Int only when its limits fit 32 bits, Float up to 2^53, else Long', () => {
+  test('[graphql-t126] an integer is Int only when its limits fit 32 bits, Float up to 2^53, else Long', () => {
     const bike = text.slice(text.indexOf('type RentalBike {'));
     for (const line of [
       'battery: Int!',
@@ -695,7 +695,7 @@ describe('[5.8] scalars from formats', () => {
     assert.ok(text.includes('scalar Long'));
   });
 
-  test('[5.8.2] a date is DateTime, a format with its own scalar that scalar with @specifiedBy', () => {
+  test('[graphql-t127] a date is DateTime, a format with its own scalar that scalar with @specifiedBy', () => {
     assert.ok(text.includes('returnedAt: DateTime!'));
     assert.ok(text.includes('contact: Email!'));
     assert.ok(text.includes('backupContact: Email\n'));
@@ -706,7 +706,7 @@ describe('[5.8] scalars from formats', () => {
     );
   });
 
-  test('[5.8.3] a validator without a primitive named as a type is a developer error', () => {
+  test('[graphql-t128] a validator without a primitive named as a type is a developer error', () => {
     class DockDto {
       @Field('velo.rental.IsDockCode') code!: string;
     }
@@ -725,7 +725,7 @@ describe('[5.8] scalars from formats', () => {
     );
   });
 
-  test('[5.8.4] scalars read back into types: built-ins, formats by their scalar, unknown ones not', () => {
+  test('[graphql-t129] scalars read back into types: built-ins, formats by their scalar, unknown ones not', () => {
     testMatch.same(
       ['String', 'Int', 'Float', 'Boolean', 'ID', 'DateTime', 'Long', 'JSON', 'Email', 'Money'].map(
         (s) => graphqlScalars.typeOf(s),
@@ -745,7 +745,7 @@ describe('[5.8] scalars from formats', () => {
     );
   });
 
-  test('[5.8.5] a format type is its scalar, its validator alone a String; both say their format (site validators)', () => {
+  test('[graphql-t130] a format type is its scalar, its validator alone a String; both say their format (site validators)', () => {
     class PersonDto {
       @Field('leyyo.core.Email') email!: string;
       @Field('string') @Email() emailAsSent!: string;
@@ -768,7 +768,7 @@ scalar Email @specifiedBy(url: "https://www.rfc-editor.org/rfc/rfc5321#section-4
     assert.equal(sdl, expected);
   });
 
-  test('[5.8.6] a constraint has no keyword in GraphQL; its rule is the field description (site validators)', () => {
+  test('[graphql-t131] a constraint has no keyword in GraphQL; its rule is the field description (site validators)', () => {
     class BikeModelDto {
       @Field('string') @MaxLength(200) name!: string;
     }
@@ -785,7 +785,7 @@ scalar Email @specifiedBy(url: "https://www.rfc-editor.org/rfc/rfc5321#section-4
   });
 });
 
-describe('[5.9] interfaces', () => {
+describe('interfaces', () => {
   // Velo: the short form of a bike and of its brand, as combos list them.
   @GraphqlInterface()
   class ShortDto {
@@ -819,14 +819,14 @@ describe('[5.9] interfaces', () => {
   const schema = schemaBuilder.build([ShortResolver]);
   const text = printSchema(schema);
 
-  test('[5.9.1] a class of @GraphqlInterface is an interface its subclasses implement', () => {
+  test('[graphql-t132] a class of @GraphqlInterface is an interface its subclasses implement', () => {
     assert.ok(text.includes('interface Short {\n  id: ID!\n  name: String!\n  icon: String\n}'));
     assert.ok(text.includes('type BikeShort implements Short {'));
     assert.ok(text.includes('type BrandShort implements Short {'));
     assert.ok(text.includes('  brand: BrandShort\n'));
   });
 
-  test('[5.9.2] a value of the interface type finds its type by its class, else by __typename', async () => {
+  test('[graphql-t133] a value of the interface type finds its type by its class, else by __typename', async () => {
     const bike = Object.assign(new BikeShortDto(), { id: 'b1', name: 'Kestrel' });
     // Plain graphql-js runs no @defer / @stream; the engine runs them.
     const plain = new GraphQLSchema({ ...schema.toConfig(), directives: specifiedDirectives });
@@ -846,7 +846,7 @@ describe('[5.9] interfaces', () => {
     });
   });
 
-  test('[5.9.3] a resolver field with the name of a DTO field replaces it, with its own type', () => {
+  test('[graphql-t134] a resolver field with the name of a DTO field replaces it, with its own type', () => {
     class RackDto {
       @Field('object | undefined') bike?: unknown;
     }
@@ -870,8 +870,8 @@ describe('[5.9] interfaces', () => {
   });
 });
 
-describe('[5.10] value types', () => {
-  test('[5.10.1] a class of @GraphqlValueType and its subclasses are value types', () => {
+describe('value types', () => {
+  test('[graphql-t135] a class of @GraphqlValueType and its subclasses are value types', () => {
     @GraphqlValueType()
     @GraphqlInterface()
     class TagDto {
@@ -886,7 +886,7 @@ describe('[5.10] value types', () => {
     assert.ok(!isGraphqlValueType(FrameDto));
   });
 
-  test('[5.10.2] the paging DTOs of common-http are value types, without a marker', () => {
+  test('[graphql-t136] the paging DTOs of common-http are value types, without a marker', () => {
     class BikeList extends HttpList<unknown> {}
     assert.ok(isGraphqlValueType(HttpList));
     assert.ok(isGraphqlValueType(BikeList));
@@ -895,8 +895,8 @@ describe('[5.10] value types', () => {
   });
 });
 
-describe('[5.11] names as given', () => {
-  test('[5.11.1] @GraphqlName names a type as it is, as an input too', () => {
+describe('names as given', () => {
+  test('[graphql-t137] @GraphqlName names a type as it is, as an input too', () => {
     @GraphqlName('OrderFilter')
     class OrderFilterDto {
       @Field('string | undefined') status?: string;
@@ -925,7 +925,7 @@ describe('[5.11] names as given', () => {
     assert.ok(text.includes('type OrderLine {'));
   });
 
-  test('[5.11.2] a name GraphQL does not take is refused as the class is defined', () => {
+  test('[graphql-t138] a name GraphQL does not take is refused as the class is defined', () => {
     const error = testTool.errorOf(() => {
       @GraphqlName('Order-Filter')
       class WrongDto {
@@ -937,7 +937,7 @@ describe('[5.11] names as given', () => {
   });
 });
 
-describe('[5.12] an SDL against the schema of the code', () => {
+describe('an SDL against the schema of the code', () => {
   class StockDto {
     @Field('string') sku!: string;
     @Field('leyyo.core.Integer') @Integer({ min: 0, max: 1000 }) count!: number;
@@ -953,7 +953,7 @@ describe('[5.12] an SDL against the schema of the code', () => {
 
   const schema = schemaBuilder.build([StockResolver]);
 
-  test('[5.12.1] a resolver field nullable at its top, extensions and federation definitions break nothing', () => {
+  test('[graphql-t139] a resolver field nullable at its top, extensions and federation definitions break nothing', () => {
     const sdl = [
       'extend schema @link(url: "https://specs.apollo.dev/federation/v2.5", import: ["@key"])',
       'scalar _FieldSet',
@@ -968,7 +968,7 @@ describe('[5.12] an SDL against the schema of the code', () => {
     assert.ok(graphqlSdl.schemaOf(sdl).getQueryType()?.getFields()['stock'] !== undefined);
   });
 
-  test('[5.12.2] a missing field or another type is a breaking change', () => {
+  test('[graphql-t140] a missing field or another type is a breaking change', () => {
     const sdl =
       'type Stock { sku: String! count: Int! branch: String }\ntype Query { stock: Stock }';
     const changes = graphqlSdl.breakingChanges(sdl, schema);

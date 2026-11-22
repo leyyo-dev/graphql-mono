@@ -9,6 +9,7 @@ import {
   Field,
   ForbiddenError,
   Input,
+  NoInput,
   NotFoundError,
   Output,
   PipelineSettings,
@@ -133,7 +134,8 @@ class RentalBikeResolver {
   @GraphqlField()
   @GraphqlRequires('weightGrams')
   @Output('number')
-  dayRate(_input: unknown, ctx: HandlerContext): number {
+  @NoInput()
+  dayRate(_input: undefined, ctx: HandlerContext): number {
     const parent = graphqlEngine.parentOf(ctx) as { readonly weightGrams?: number };
     return 10 + (parent.weightGrams ?? 0) / 1000;
   }
@@ -195,8 +197,8 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[2.1] the subgraph SDL', () => {
-  test('[2.1.1] links Federation 2 and keys the entity of a reference resolver by id', () => {
+describe('the subgraph SDL', () => {
+  test('[graphql-t148] links Federation 2 and keys the entity of a reference resolver by id', () => {
     const sdl = graphqlFederation.sdl([CatalogBikeResolver]);
     assert.ok(
       sdl.startsWith(
@@ -211,7 +213,7 @@ describe('[2.1] the subgraph SDL', () => {
     assert.ok(!sdl.includes('directive @defer'));
   });
 
-  test('[2.1.2] puts the directives of DTO fields, classes and resolver methods', () => {
+  test('[graphql-t149] puts the directives of DTO fields, classes and resolver methods', () => {
     const catalog = graphqlFederation.sdl([CatalogBikeResolver]);
     assert.ok(catalog.includes('weightGrams: Float! @shareable'));
     assert.ok(catalog.includes('supplierNote: String! @inaccessible'));
@@ -224,7 +226,7 @@ describe('[2.1] the subgraph SDL', () => {
     assert.ok(rental.includes('rentable: [Bike!] @provides(fields: "weightGrams")'));
   });
 
-  test('[2.1.3] a reference needs the entity of its resolver and keys of its fields', () => {
+  test('[graphql-t150] a reference needs the entity of its resolver and keys of its fields', () => {
     assert.equal(
       testTool.codeOf(() => graphqlFederation.sdl([CatalogBikeResolver, NoTypeResolver])),
       'leyyo.graphql.federation.reference-without-type',
@@ -240,7 +242,7 @@ describe('[2.1] the subgraph SDL', () => {
   });
 });
 
-describe('[2.2] the subgraph at run time', () => {
+describe('the subgraph at run time', () => {
   let off: (() => void) | undefined;
 
   beforeEach(() => {
@@ -251,7 +253,7 @@ describe('[2.2] the subgraph at run time', () => {
     off?.();
   });
 
-  test('[2.2.1] answers _service { sdl } with the SDL, only once enabled', async () => {
+  test('[graphql-t151] answers _service { sdl } with the SDL, only once enabled', async () => {
     const result = await runtime(CatalogBikeResolver).execute(
       { query: '{ _service { sdl } }' },
       asRouter(defne),
@@ -265,7 +267,7 @@ describe('[2.2] the subgraph at run time', () => {
     assert.ok((plain.errors?.length ?? 0) > 0);
   });
 
-  test('[2.2.2] resolves representations through the reference resolver, an unknown one fails alone', async () => {
+  test('[graphql-t152] resolves representations through the reference resolver, an unknown one fails alone', async () => {
     const [first, second] = bikes;
     const result = await runtime(CatalogBikeResolver).execute(
       {
@@ -290,7 +292,7 @@ describe('[2.2] the subgraph at run time', () => {
     testMatch.like(errorAt(2), { status: 400, params: { typename: 'Scooter' } });
   });
 
-  test('[2.2.3] the router passes the app security, and the forwarded user reaches the resolver', async () => {
+  test('[graphql-t153] the router passes the app security, and the forwarded user reaches the resolver', async () => {
     const query = 'query ($r: [_Any!]!) { _entities(representations: $r) { ... on Bike { id } } }';
     const variables = { r: [{ __typename: 'Bike', id: bikes[0]?.id }] };
     const refused = await runtime(CatalogBikeResolver).execute({ query, variables });
@@ -300,7 +302,7 @@ describe('[2.2] the subgraph at run time', () => {
     testMatch.same(seen, ['guard', `bike ${bikes[0]?.id ?? ''} for ${defne}`]);
   });
 
-  test('[2.2.4] a field that requires external fields reads them from the representation', async () => {
+  test('[graphql-t154] a field that requires external fields reads them from the representation', async () => {
     const result = await runtime(RentalBikeResolver).execute(
       {
         query:
@@ -314,8 +316,8 @@ describe('[2.2] the subgraph at run time', () => {
   });
 });
 
-describe('[2.3] value types', () => {
-  test('[2.3.1] a value type is @shareable once, an interface never, and keys stay', () => {
+describe('value types', () => {
+  test('[graphql-t155] a value type is @shareable once, an interface never, and keys stay', () => {
     @GraphqlValueType()
     @GraphqlInterface()
     class TagDto {

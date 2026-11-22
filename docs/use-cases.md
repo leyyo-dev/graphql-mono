@@ -51,6 +51,8 @@ export class OrderResolver {
 whose plugins and contexts would repeat what the DI, middleware and call scope of `@leyyo/core`
 already do. Nest's GraphQL stays more mature and has the larger plugin ecosystem.
 
+**graphql-u10**
+
 ## Schema names that never fail the build, generics included (2026-11-06)
 
 **Situation.** Two packages both have an `OrderDto`, and a service returns `Pair<CustomerDto>`
@@ -72,6 +74,8 @@ produced class by hand, and every team writes its own.
 - A clash never stops the service; the FQN stays the identity.
 - Type names only have to be unique within one service's schema (see "One schema per service"
   below); a subgraph's names are those of its SDL.
+
+**graphql-u11**
 
 ## The rules of a field written in the schema (2026-11-06)
 
@@ -96,6 +100,8 @@ pipe as the default of an input (`limit: Int! = 20`), and the JSON Schema itself
 
 **Why it is shaped this way.** GraphQL checks none of these rules; the input pipeline does, as in
 REST. The schema only documents them.
+
+**graphql-u12**
 
 ## Batch fields instead of DataLoader (2026-11-06)
 
@@ -136,6 +142,8 @@ export class OrderFieldsResolver {
 - The entity resolvers of leyyo/entity-mono use it for every relation (`customerRecord`, one
   `getMany` per operation).
 
+**graphql-u13**
+
 ## Hidden fields answer `null` (2026-11-06, field resolvers 2026-11-14)
 
 **Situation.** `Order.internalNote` is visible to staff only (`@CanView`), and `costPrice` only in
@@ -158,6 +166,8 @@ who may not see it (a batch field leaves that parent out of the batch).
 
 **Why it is shaped this way.** Not a type per view: a view picked at run time would have fields
 its type lacks, and two types of one DTO share no fragments or field resolvers.
+
+**graphql-u14**
 
 ## Middleware once per operation, `@Public` only when everything is public (2026-11-06)
 
@@ -184,6 +194,8 @@ middleware is left out only when every resolver the operation selects, in every 
 - An app check of the `input` stage is refused at `create` (`leyyo.graphql.app-input-check`): an
   operation has no single input.
 
+**graphql-u15**
+
 ## Limits on depth, fields, tokens and introspection (2026-11-06)
 
 **Situation.** A public GraphQL endpoint receives a query nested forty levels deep, or one with ten
@@ -206,6 +218,8 @@ before any middleware or resolver, with `QueryTooDeepError`, `QueryTooLargeError
 - A client's introspection query fits the depth limit (the schema's own fields count only against
   `maxFields`), and each fragment is measured once, so a document of many spreads costs no more
   than its size.
+
+**graphql-u16**
 
 ## Errors by class, partial results and texts in the caller's language (2026-11-06)
 
@@ -231,6 +245,8 @@ and the answer names it: `Content-Language` over HTTP, `extensions.language` ove
 - Requests GraphQL cannot run (`OperationInvalidError`, `MutationOverGetError`, a wrong media
   type) answer in the same envelope as the operations' errors.
 
+**graphql-u17**
+
 ## Kebab-case values as GraphQL enums (2026-11-06)
 
 **Situation.** The platform's literals are kebab-case (`'in-progress'`, `'not-eq'`, `'2fa'`), but
@@ -251,6 +267,8 @@ so resolvers take and return `'in-progress'`.
   schema build (`leyyo.graphql.enum.invalid-value`), and two forms giving one name are refused
   too (`leyyo.graphql.enum.name-clash`).
 - The rule is written once in the design, so the front end converts back the same way.
+
+**graphql-u18**
 
 ## GraphQL over HTTP on any server provider (2026-11-06, CSRF 2026-11-15)
 
@@ -275,6 +293,8 @@ which a browser cannot send cross-site without a preflight.
 - A client that asks only for `application/json` gets 200 for every operation, as older clients
   expect.
 
+**graphql-u19**
+
 ## `@defer` and `@stream`
 
 **Situation.** A bike page shows the bike at once and its reviews a second later. With one
@@ -296,6 +316,8 @@ getting half an answer.
 
 **Why.** Only answers that come whole go through the gateway's bulk, so `@defer`, `@stream` and
 subscriptions never go there.
+
+**graphql-u20**
 
 ## Subscriptions on the HTTP port, with credentials and limits (2026-11-06, buffers 2026-11-16)
 
@@ -335,6 +357,8 @@ async *orderChanged(input: OrderWatchDto, ctx: HandlerContext): AsyncIterable<Or
   that waits for events stops.
 - `close()` closes the connections with 1001 within `closeTimeoutMs`, so the application drains.
 
+**graphql-u21**
+
 ## One schema per service, federation opt-in (2026-11-06, federation 2026-11-19)
 
 **Situation.** A front end needs data of three services on one screen.
@@ -358,6 +382,8 @@ checks as a normal request. A service that should be part of one composed graph 
 **Why it is shaped this way.** Only front ends call GraphQL. Federation pays off for one graph
 owned by many teams; the platform's front ends already batch through the bulk, so it stays a
 package a service opts into, and Leyyo builds no router of its own.
+
+**graphql-u22**
 
 ## A subgraph of Apollo Federation 2 (2026-11-19, todo [7])
 
@@ -405,6 +431,8 @@ class BikeResolver {
 root fields and some directives, so it is an optional package over a hook of the engine, and the
 base stays as it was for services without it.
 
+**graphql-u23**
+
 ## Scalars from formats: `Int` only where it fits (2026-11-19, todo [8])
 
 **Situation.** A Velo branch's ledger counts past 2⁵³, a bike's odometer in metres passes
@@ -427,6 +455,8 @@ a scalar of its own is that scalar (`scalar Email @specifiedBy(url: ...)`).
 
 **Why it is shaped this way.** GraphQL's `Int` is 32-bit while JavaScript numbers are doubles;
 the limits are already on the format, so the scalar is derived instead of written again.
+
+**graphql-u24**
 
 ## Entity resolvers in one line (built in leyyo/entity-mono 4.1.33, pairs 2026-11-19)
 
@@ -451,6 +481,8 @@ export class BikeResolver extends EntityResolver(Bike) {}
 - One front-end component renders any pair (`... on Pair`), and codegen sees each entity's pair
   type.
 - Own fields go on the subclass; a standard one changes by overriding its method.
+
+**graphql-u25**
 
 ## A shared shape as a GraphQL interface (2026-11-19)
 
@@ -483,6 +515,8 @@ export class BrandShortDto extends ShortDto {
 - The interface follows the class hierarchy that already exists; nothing is declared twice.
 - Input types stay as they are: GraphQL has no input interfaces.
 
+**graphql-u26**
+
 ## The SDL as a file (2026-11-19, built in leyyo/cli-mono)
 
 **Situation.** The Velo web shop's catalog service is a subgraph of the chain's federated graph:
@@ -511,6 +545,8 @@ It imports the built package (`dist/index.js`, which registers the resolvers and
 - With `@leyyo/graphql-federation` the file is to be the subgraph SDL with its directives,
   `graphqlFederation.sdl()` (planned: the step calls it once leyyo/cli-mono wires it).
 
+**graphql-u27**
+
 ## Names and unions kept from an SDL (2026-11-19, for leyyo/cli-mono [24])
 
 **Situation.** The parts supplier's subgraph has an SDL its clients rely on: `input PartFilter`
@@ -531,6 +567,8 @@ breakingChanges(sdl, schema)` checks that the schema of the code keeps the SDL.
 - A name GraphQL refuses fails as the class is defined; one union has one name.
 - The test of code made from an SDL fails on any field, argument or type a client would miss.
 
+**graphql-u28**
+
 ## An Angular GraphQL client with the enum translation (planned, todo [2])
 
 **Situation.** An Angular front end calls the GraphQL endpoints of several services and must see
@@ -549,6 +587,8 @@ by the same rule as `graphqlEnum`. Postponed until that library exists. Not avai
 - Application code sees the same literal values in GraphQL, REST and the types packages.
 - GraphQL requests batch through the gateway's bulk with no extra code.
 
+**graphql-u29**
+
 ## At parity with NestJS
 
 Some features work about as well in Nest, natively or with a well-known package, and need no story
@@ -558,3 +598,5 @@ of their own:
 - Queries, mutations, field resolvers and subscriptions over graphql-ws.
 - Answering `application/json` to older clients and `GET` for queries.
 - A per-operation timeout (the app's `@Timeout`) and Nest's interceptors with rxjs `timeout`.
+
+**graphql-u30**

@@ -4,7 +4,7 @@ import { composeServices } from '@apollo/composition';
 // graphql 16 of this workspace, the one Apollo's composition runs on; the subgraphs are built with
 // the graphql 17 of @leyyo/graphql and handed over as SDL text.
 import { parse } from 'graphql';
-import { Field, generic, Input, Output, setFqn, type HandlerContext } from '@leyyo/core';
+import { Field, generic, Input, NoInput, Output, setFqn, type HandlerContext } from '@leyyo/core';
 import { HttpList, PageQuery } from '@leyyo/common-http';
 import {
   GraphqlField,
@@ -85,7 +85,8 @@ class RentalResolver {
   @GraphqlField()
   @GraphqlRequires('weightGrams')
   @Output('number')
-  dayRate(_input: unknown, ctx: HandlerContext): number {
+  @NoInput()
+  dayRate(_input: undefined, ctx: HandlerContext): number {
     return (graphqlEngine.parentOf(ctx) as { weightGrams: number }).weightGrams / 1000;
   }
 
@@ -147,8 +148,8 @@ const subgraph = (name: string, resolver: abstract new () => unknown) => ({
   typeDefs: parse(graphqlFederation.sdl([resolver])),
 });
 
-describe('[1.1] composition of Apollo Federation 2', () => {
-  test('[1.1.1] the subgraphs of catalog, rental and people compose into one supergraph', () => {
+describe('composition of Apollo Federation 2', () => {
+  test('[graphql-t142] the subgraphs of catalog, rental and people compose into one supergraph', () => {
     const result = composeServices([
       subgraph('catalog', CatalogResolver),
       subgraph('rental', RentalResolver),
@@ -168,7 +169,7 @@ describe('[1.1] composition of Apollo Federation 2', () => {
     assert.ok(supergraph.includes('@join__type(graph: RENTAL, key: "id", resolvable: false)'));
   });
 
-  test('[1.1.2] a field two subgraphs resolve without @shareable is refused', () => {
+  test('[graphql-t143] a field two subgraphs resolve without @shareable is refused', () => {
     const result = composeServices([
       subgraph('catalog', CatalogResolver),
       subgraph('copy', CopyResolver),
@@ -328,8 +329,8 @@ class RentalStatsResolver {
 const codesOf = (result: ReturnType<typeof composeServices>): readonly unknown[] =>
   (result.errors ?? []).map((e) => e.extensions['code']);
 
-describe('[1.2] value types served by several subgraphs', () => {
-  test('[1.2.1] a pair type and the paging types are @shareable in the subgraph SDL', () => {
+describe('value types served by several subgraphs', () => {
+  test('[graphql-t144] a pair type and the paging types are @shareable in the subgraph SDL', () => {
     const sdl = graphqlFederation.sdl([BrandResolver]);
     assert.ok(sdl.includes('type BrandPair implements Pair @shareable {'), sdl);
     assert.ok(sdl.includes('type BrandPairHttpList @shareable {'), sdl);
@@ -338,7 +339,7 @@ describe('[1.2] value types served by several subgraphs', () => {
     assert.ok(sdl.includes('interface Pair {'), sdl);
   });
 
-  test('[1.2.2] the catalog and the rental subgraphs both serving BrandPair compose', () => {
+  test('[graphql-t145] the catalog and the rental subgraphs both serving BrandPair compose', () => {
     const result = composeServices([
       subgraph('catalog', BrandResolver),
       subgraph('rental', RentalBikeResolver),
@@ -360,7 +361,7 @@ describe('[1.2] value types served by several subgraphs', () => {
     );
   });
 
-  test('[1.2.3] the same pair type without the value marker is refused', () => {
+  test('[graphql-t146] the same pair type without the value marker is refused', () => {
     const result = composeServices([
       subgraph('catalog', PlainBrandResolver),
       subgraph('rental', PlainRentalBikeResolver),
@@ -368,7 +369,7 @@ describe('[1.2] value types served by several subgraphs', () => {
     assert.ok(codesOf(result).includes('INVALID_FIELD_SHARING'), codesOf(result).join(', '));
   });
 
-  test('[1.2.4] a type that is not a value, served next to the pair by two subgraphs, is refused', () => {
+  test('[graphql-t147] a type that is not a value, served next to the pair by two subgraphs, is refused', () => {
     const result = composeServices([
       subgraph('catalog', CatalogStatsResolver),
       subgraph('rental', RentalStatsResolver),

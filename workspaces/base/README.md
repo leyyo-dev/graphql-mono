@@ -175,7 +175,7 @@ their order.
 
 ## Field rules
 
-With a security package installed (`securityHooks.install()` of `@leyyo/security`), the field rules
+With a security provider attached (the `security` area of `@leyyo/security`), the field rules
 of a DTO (`@CanView`, `@DenyView`) work as in HTTP: a field the caller may not see is `null`, with
 no error, and nullable in the schema. A `@GraphqlField` named like such a field never runs for that
 caller; its field is `null` too.

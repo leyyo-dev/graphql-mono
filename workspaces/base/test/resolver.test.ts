@@ -16,8 +16,8 @@ class Order {
   readonly id: string = '';
 }
 
-describe('[4.1] resolver methods', () => {
-  test('[4.1.1] lists queries and mutations in written order, named after the method by default', () => {
+describe('resolver methods', () => {
+  test('[graphql-t93] lists queries and mutations in written order, named after the method by default', () => {
     @GraphqlResolver()
     class OrderResolver {
       @GraphqlQuery()
@@ -64,7 +64,7 @@ describe('[4.1] resolver methods', () => {
     );
   });
 
-  test('[4.1.2] gives field resolvers the type of their resolver', () => {
+  test('[graphql-t94] gives field resolvers the type of their resolver', () => {
     @GraphqlResolver(Order)
     class OrderFieldResolver {
       @GraphqlField()
@@ -94,11 +94,11 @@ describe('[4.1] resolver methods', () => {
     );
   });
 
-  test('[4.1.3] defines the resolver stereotype', () => {
+  test('[graphql-t95] defines the resolver stereotype', () => {
     assert.equal(stereotypes.has('resolver'), true);
   });
 
-  test('[4.1.4] lets a query and a mutation share a name', () => {
+  test('[graphql-t96] lets a query and a mutation share a name', () => {
     @GraphqlResolver()
     class SharedResolver {
       @GraphqlQuery('order')
@@ -117,7 +117,7 @@ describe('[4.1] resolver methods', () => {
       ['query:order', 'mutation:order'],
     );
   });
-  test('[4.1.5] lists every @GraphqlResolver class', () => {
+  test('[graphql-t97] lists every @GraphqlResolver class', () => {
     @GraphqlResolver()
     class ListedResolver {
       @GraphqlQuery()
@@ -127,7 +127,7 @@ describe('[4.1] resolver methods', () => {
     }
     assert.ok(resolverClasses().includes(ListedResolver));
   });
-  test('[4.1.6] types a batch field by the item of its result list', () => {
+  test('[graphql-t98] types a batch field by the item of its result list', () => {
     @GraphqlResolver(Order)
     class BatchResolver {
       @GraphqlField({ isBatch: true })
@@ -150,8 +150,8 @@ describe('[4.1] resolver methods', () => {
   });
 });
 
-describe('[4.2] mistakes', () => {
-  test('[4.2.1] refuses a name that is not a GraphQL name', () => {
+describe('mistakes', () => {
+  test('[graphql-t99] refuses a name that is not a GraphQL name', () => {
     for (const name of ['order-list', '1st', '__type', '']) {
       const error = testTool.errorOf(() => {
         @GraphqlResolver()
@@ -167,7 +167,7 @@ describe('[4.2] mistakes', () => {
     }
   });
 
-  test('[4.2.2] refuses a class without @GraphqlResolver', () => {
+  test('[graphql-t100] refuses a class without @GraphqlResolver', () => {
     class Plain {
       readonly name: string = 'plain';
     }
@@ -177,7 +177,7 @@ describe('[4.2] mistakes', () => {
     );
   });
 
-  test('[4.2.3] refuses a method with two operation decorators', () => {
+  test('[graphql-t101] refuses a method with two operation decorators', () => {
     const error = testTool.errorOf(() => {
       @GraphqlResolver()
       class TwiceResolver {
@@ -193,7 +193,7 @@ describe('[4.2] mistakes', () => {
     assert.equal(error?.code, 'leyyo.core.decorator.repeated');
   });
 
-  test('[4.2.4] refuses a field resolver in a resolver without a type', () => {
+  test('[graphql-t102] refuses a field resolver in a resolver without a type', () => {
     @GraphqlResolver()
     class NoTypeResolver {
       @GraphqlField()
@@ -206,7 +206,7 @@ describe('[4.2] mistakes', () => {
     assert.equal(error.params['member'], 'total');
   });
 
-  test('[4.2.5] refuses two methods of the same field', () => {
+  test('[graphql-t103] refuses two methods of the same field', () => {
     @GraphqlResolver()
     class RepeatedResolver {
       @GraphqlQuery('orders')
@@ -225,7 +225,7 @@ describe('[4.2] mistakes', () => {
     assert.equal(error.params['name'], 'orders');
   });
 
-  test('[4.2.6] refuses a resolver type that is not a class', () => {
+  test('[graphql-t104] refuses a resolver type that is not a class', () => {
     const error = testTool.errorOf(() => {
       @GraphqlResolver('Order' as unknown as AnyClass)
       class StringTypeResolver {}
@@ -234,7 +234,7 @@ describe('[4.2] mistakes', () => {
     assert.equal(error?.code, 'leyyo.graphql.invalid-resolver-type');
   });
 
-  test('[4.2.7] refuses a batch field whose result is not a list', () => {
+  test('[graphql-t105] refuses a batch field whose result is not a list', () => {
     @GraphqlResolver(Order)
     class BadBatchResolver {
       @GraphqlField({ isBatch: true })

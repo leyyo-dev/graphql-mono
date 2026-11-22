@@ -12,6 +12,7 @@ import {
   Field,
   Input,
   Logger,
+  NoInput,
   Output,
   PipelineSettings,
   provider,
@@ -56,13 +57,15 @@ const waiting: { signal?: AbortSignal } = {};
 class TickResolver {
   @GraphqlQuery()
   @Output('leyyo.core.PlainText')
-  whoami(_input: unknown, ctx: HandlerContext): string {
+  @NoInput()
+  whoami(_input: undefined, ctx: HandlerContext): string {
     return ctx.get(CALL_REQUEST).headers['authorization'] ?? 'nobody';
   }
 
   @GraphqlQuery()
   @Output('leyyo.core.PlainText')
-  passed(_input: unknown, ctx: HandlerContext): string {
+  @NoInput()
+  passed(_input: undefined, ctx: HandlerContext): string {
     const { headers } = ctx.get(CALL_REQUEST);
     return JSON.stringify([headers['cookie'], headers['x-forwarded-for'], headers['host']]);
   }
@@ -101,7 +104,8 @@ class TickResolver {
 
   @GraphqlSubscription()
   @Output(TickDto)
-  async *untilAborted(_input: unknown, ctx: HandlerContext): AsyncIterable<TickDto> {
+  @NoInput()
+  async *untilAborted(_input: undefined, ctx: HandlerContext): AsyncIterable<TickDto> {
     const signal = ctx.get(GRAPHQL_SIGNAL);
     waiting.signal = signal;
     yield Object.assign(new TickDto(), { n: 1 });
@@ -251,8 +255,8 @@ afterAll(async () => {
   provider.$testClear('http-server');
 });
 
-describe('[2.1] subscriptions over WebSocket', () => {
-  test('[2.1.1] a subscription sends its events until it ends; a query answers once', async () => {
+describe('subscriptions over WebSocket', () => {
+  test('[graphql-t181] a subscription sends its events until it ends; a query answers once', async () => {
     const client = clientOf();
     const events = await all(client.iterate({ query: 'subscription { ticks(count: 3) { n } }' }));
     testMatch.same(
@@ -265,7 +269,7 @@ describe('[2.1] subscriptions over WebSocket', () => {
     await client.dispose();
   });
 
-  test('[2.1.2] the connection_init payload is in the caller request, over the headers', async () => {
+  test('[graphql-t182] the connection_init payload is in the caller request, over the headers', async () => {
     const client = clientOf({ Authorization: 'Bearer t-1' });
     testMatch.same(await all(client.iterate({ query: '{ whoami }' })), [
       { data: { whoami: 'Bearer t-1' } },
@@ -273,7 +277,7 @@ describe('[2.1] subscriptions over WebSocket', () => {
     await client.dispose();
   });
 
-  test('[2.1.3] a client that stops stops the resolver', async () => {
+  test('[graphql-t183] a client that stops stops the resolver', async () => {
     const client = clientOf();
     for await (const event of client.iterate({ query: 'subscription { forever { n } }' })) {
       testMatch.same(event.data, { forever: { n: 1 } });
@@ -288,7 +292,7 @@ describe('[2.1] subscriptions over WebSocket', () => {
     await client.dispose();
   });
 
-  test('[2.1.4] browsers of other origins are refused; mounting needs an HTTP server', async () => {
+  test('[graphql-t184] browsers of other origins are refused; mounting needs an HTTP server', async () => {
     const client = clientOf({}, { origin: 'https://evil.test' });
     await assert.rejects(all(client.iterate({ query: '{ whoami }' })));
     await client.dispose();
@@ -303,8 +307,8 @@ describe('[2.1] subscriptions over WebSocket', () => {
   });
 });
 
-describe('[2.2] answers in parts', () => {
-  test('[2.2.1] a query with @defer sends its first result, then each later part', async () => {
+describe('answers in parts', () => {
+  test('[graphql-t185] a query with @defer sends its first result, then each later part', async () => {
     const client = clientOf();
     const payloads = await all(client.iterate({ query: '{ whoami ... @defer { later } }' }));
     assert.ok(payloads.length > 1);
@@ -314,8 +318,8 @@ describe('[2.2] answers in parts', () => {
   });
 });
 
-describe('[2.3] guards of the connection', () => {
-  test('[2.3.1] connection_init sets only the credential headers the upgrade request lacks', async () => {
+describe('guards of the connection', () => {
+  test('[graphql-t186] connection_init sets only the credential headers the upgrade request lacks', async () => {
     const client = clientOf(
       {
         Authorization: 'Bearer init',
@@ -336,7 +340,7 @@ describe('[2.3] guards of the connection', () => {
     await client.dispose();
   });
 
-  test('[2.3.2] without allowedOrigins only a browser of the same origin connects', async () => {
+  test('[graphql-t187] without allowedOrigins only a browser of the same origin connects', async () => {
     const other = clientOf({}, { origin: 'https://evil.test' }, openUrl);
     await assert.rejects(all(other.iterate({ query: '{ whoami }' })));
     await other.dispose();
@@ -345,7 +349,7 @@ describe('[2.3] guards of the connection', () => {
     await same.dispose();
   });
 
-  test('[2.3.3] a connection runs at most maxOperations operations at once', async () => {
+  test('[graphql-t188] a connection runs at most maxOperations operations at once', async () => {
     const client = clientOf({}, {}, openUrl);
     const running = client.iterate({ query: 'subscription { forever { n } }' });
     await running.next();
@@ -357,7 +361,7 @@ describe('[2.3] guards of the connection', () => {
     await client.dispose();
   });
 
-  test('[2.3.4] a refused origin that resets the connection never ends the process', async () => {
+  test('[graphql-t189] a refused origin that resets the connection never ends the process', async () => {
     for (let index = 0; index < 5; index += 1) {
       await resetUpgrade(openEndpoint.path, 'https://evil.test');
     }
@@ -368,7 +372,7 @@ describe('[2.3] guards of the connection', () => {
     await client.dispose();
   });
 
-  test('[2.3.5] the baggage of an untrusted caller never reaches the operation, by default', async () => {
+  test('[graphql-t190] the baggage of an untrusted caller never reaches the operation, by default', async () => {
     const client = clientOf({}, { baggage: 'ws_test.Tenant.tenantId=%22t-9%22' });
     testMatch.same(await all(client.iterate({ query: '{ tenant }' })), [
       { data: { tenant: 'none' } },
@@ -376,7 +380,7 @@ describe('[2.3] guards of the connection', () => {
     await client.dispose();
   });
 
-  test('[2.3.6] a trusted caller (SERVER_IS_BAGGAGE_TRUSTED) sets the propagated fields', async () => {
+  test('[graphql-t191] a trusted caller (SERVER_IS_BAGGAGE_TRUSTED) sets the propagated fields', async () => {
     config.$testReset();
     config.load({ sources: [testTool.source({ SERVER_IS_BAGGAGE_TRUSTED: true })] });
     try {
@@ -391,7 +395,7 @@ describe('[2.3] guards of the connection', () => {
     }
   });
 
-  test('[2.3.7] without a setting of the HTTP server, PROPAGATION_TRUSTED_KINDS with graphql decides', async () => {
+  test('[graphql-t192] without a setting of the HTTP server, PROPAGATION_TRUSTED_KINDS with graphql decides', async () => {
     const tenantOf = async (): Promise<unknown> => {
       const client = clientOf({}, { baggage: 'ws_test.Tenant.tenantId=%22t-9%22' });
       const payloads = await all(client.iterate({ query: '{ tenant }' }));
@@ -414,8 +418,8 @@ describe('[2.3] guards of the connection', () => {
   });
 });
 
-describe('[2.4] failures', () => {
-  test('[2.4.1] an error after the first event is answered as the HTTP path answers it: a 5xx without its message', async () => {
+describe('failures', () => {
+  test('[graphql-t193] an error after the first event is answered as the HTTP path answers it: a 5xx without its message', async () => {
     const client = clientOf();
     const payloads = await all(client.iterate({ query: 'subscription { failing { n } }' }));
     testMatch.same(payloads[0]?.data, { failing: { n: 1 } });
@@ -426,7 +430,7 @@ describe('[2.4] failures', () => {
     await client.dispose();
   });
 
-  test('[2.4.2] a broken socket is logged by the leyyo logger, never the console, and its close reason says nothing of it', async () => {
+  test('[graphql-t194] a broken socket is logged by the leyyo logger, never the console, and its close reason says nothing of it', async () => {
     const lines: unknown[][] = [];
     // `error` is a getter that gives the method; typed as a plain property to spy on its getter.
     const proto = Logger.prototype as unknown as { readonly error: unknown };
@@ -469,8 +473,8 @@ describe('[2.4] failures', () => {
   });
 });
 
-describe('[2.5] ends of an operation', () => {
-  test('[2.5.1] a client that stops a subscription aborts its signal', async () => {
+describe('ends of an operation', () => {
+  test('[graphql-t195] a client that stops a subscription aborts its signal', async () => {
     const client = clientOf();
     for await (const event of client.iterate({ query: 'subscription { untilAborted { n } }' })) {
       testMatch.same(event.data, { untilAborted: { n: 1 } });
@@ -486,7 +490,7 @@ describe('[2.5] ends of an operation', () => {
     await client.dispose();
   });
 
-  test('[2.5.2] close cuts a client that never answers the close after closeTimeoutMs', async () => {
+  test('[graphql-t196] close cuts a client that never answers the close after closeTimeoutMs', async () => {
     const socket = connect(port, '127.0.0.1');
     socket.on('error', () => undefined);
     const answered: Buffer[] = [];
@@ -514,8 +518,8 @@ describe('[2.5] ends of an operation', () => {
   });
 });
 
-describe('[2.6] slow clients and languages', () => {
-  test('[2.6.1] past maxBufferedBytes the connection is closed with 1013 instead of buffering', async () => {
+describe('slow clients and languages', () => {
+  test('[graphql-t197] past maxBufferedBytes the connection is closed with 1013 instead of buffering', async () => {
     const socket = new WebSocket(
       `ws://127.0.0.1:${String(port)}${tinyEndpoint.path}`,
       'graphql-transport-ws',
@@ -540,7 +544,7 @@ describe('[2.6] slow clients and languages', () => {
     testMatch.same(await closed, { code: 1013, reason: 'too much buffered' });
   });
 
-  test('[2.6.2] a payload names the language of a call that set one in extensions.language', async () => {
+  test('[graphql-t198] a payload names the language of a call that set one in extensions.language', async () => {
     const turkish = clientOf({}, {}, `ws://127.0.0.1:${String(port)}${turkishEndpoint.path}`);
     testMatch.same(await all(turkish.iterate({ query: '{ whoami }' })), [
       { data: { whoami: 'nobody' }, extensions: { language: 'tr' } },

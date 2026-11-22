@@ -6,15 +6,16 @@ import {
   callLanguage,
   config,
   Container,
-  languagePolicy,
+  correlation,
   defineAslRules,
   defineEnricher,
-  correlation,
   DeveloperError,
   errorTexts,
   Field,
   Input,
+  languagePolicy,
   MapErrorTextSource,
+  NoInput,
   NotFoundError,
   Output,
   PipelineSettings,
@@ -57,7 +58,8 @@ const seenCallAgents: (string | undefined)[] = [];
 class NoteResolver {
   @GraphqlQuery()
   @Output('string')
-  hello(_input: unknown, ctx: HandlerContext): string {
+  @NoInput()
+  hello(_input: undefined, ctx: HandlerContext): string {
     seenAgents.push(ctx.find(HTTP_REQUEST)?.headers['user-agent']);
     seenCallAgents.push(ctx.find(CALL_REQUEST)?.headers['user-agent']);
     // The request stays in the handler contexts, out of the async local storage (ctx.6.2).
@@ -129,8 +131,8 @@ afterEach(() => {
   provider.$testClear('http-server');
 });
 
-describe('[2.1] endpoint', () => {
-  test('[2.1.1] answers a POST under the context path as graphql-response+json', async () => {
+describe('endpoint', () => {
+  test('[graphql-t156] answers a POST under the context path as graphql-response+json', async () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
@@ -145,7 +147,7 @@ describe('[2.1] endpoint', () => {
     assert.equal(seenCallAgents.at(-1), 'test-agent');
   });
 
-  test('[2.1.2] runs a mutation with variables', async () => {
+  test('[graphql-t157] runs a mutation with variables', async () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
@@ -154,7 +156,7 @@ describe('[2.1] endpoint', () => {
     testMatch.same(bodyOf(reply), { data: { removeNote: 5 } });
   });
 
-  test('[2.1.3] answers a GET query and refuses a GET mutation with 405', async () => {
+  test('[graphql-t158] answers a GET query and refuses a GET mutation with 405', async () => {
     const memory = server();
     const query = await memory.inject({ method: 'GET', path: '/notes-api/graphql?query={hello}' });
     testMatch.same(bodyOf(query), { data: { hello: 'hi' } });
@@ -167,7 +169,7 @@ describe('[2.1] endpoint', () => {
     assert.equal(mutation.headers['Allow'], 'POST');
   });
 
-  test('[2.1.4] answers 400 for a request without a query or with a broken one', async () => {
+  test('[graphql-t159] answers 400 for a request without a query or with a broken one', async () => {
     const memory = server();
     const empty = await memory.inject({ method: 'POST', path: '/notes-api/graphql', body: {} });
     assert.equal(empty.status, 400);
@@ -191,7 +193,7 @@ describe('[2.1] endpoint', () => {
     assert.equal(broken.status, 400);
   });
 
-  test('[2.1.5] answers 200 as application/json to a client that asks only for it', async () => {
+  test('[graphql-t160] answers 200 as application/json to a client that asks only for it', async () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
@@ -202,7 +204,7 @@ describe('[2.1] endpoint', () => {
     assert.equal(reply.contentType, 'application/json; charset=utf-8');
   });
 
-  test('[2.1.6] takes the correlation id of the request and sends it back', async () => {
+  test('[graphql-t161] takes the correlation id of the request and sends it back', async () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
@@ -214,7 +216,7 @@ describe('[2.1] endpoint', () => {
     );
     assert.equal(header?.[1], 'corr-42');
   });
-  test('[2.1.7] answers through httpServer.dispatch too, as the own bulk of the service calls it', async () => {
+  test('[graphql-t162] answers through httpServer.dispatch too, as the own bulk of the service calls it', async () => {
     server();
     const reply = await httpServer.dispatch({
       method: 'POST',
@@ -227,7 +229,7 @@ describe('[2.1] endpoint', () => {
     testMatch.same(bodyOf(reply), { data: { hello: 'hi' } });
   });
 
-  test("[2.1.8] sends Content-Language with errors in the call's language", async () => {
+  test("[graphql-t163] sends Content-Language with errors in the call's language", async () => {
     errorTexts.use(
       new MapErrorTextSource({ tr: { NotFoundError: '{{entity}} {{id}} bulunamadı' } }),
     );
@@ -243,16 +245,16 @@ describe('[2.1] endpoint', () => {
   });
 });
 
-describe('[2.2] mistakes', () => {
-  test('[2.2.1] refuses to mount without an HTTP server', () => {
+describe('mistakes', () => {
+  test('[graphql-t164] refuses to mount without an HTTP server', () => {
     const error = testTool.errorOf(() => graphqlHttp.mount(runtime()));
     assert.ok(error instanceof DeveloperError);
     assert.equal(error.code, 'leyyo.graphql.no-server');
   });
 });
 
-describe('[2.3] lifecycle', () => {
-  test('[2.3.1] mounts every resolver at /graphql before the server starts', async () => {
+describe('lifecycle', () => {
+  test('[graphql-t165] mounts every resolver at /graphql before the server starts', async () => {
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
     const lifecycle = testTool.lifecycle([HttpServerHost, GraphqlHttpHost]);
     await lifecycle.start();
@@ -265,7 +267,7 @@ describe('[2.3] lifecycle', () => {
     await lifecycle.stop();
   });
 
-  test('[2.3.2] needs an HTTP server when there are resolvers', () => {
+  test('[graphql-t166] needs an HTTP server when there are resolvers', () => {
     const error = testTool.errorOf(() => {
       new GraphqlHttpHost().serve();
     });
@@ -273,8 +275,8 @@ describe('[2.3] lifecycle', () => {
   });
 });
 
-describe('[2.4] propagation', () => {
-  test('[2.4.1] the fields of the baggage header are set in the operation context', async () => {
+describe('propagation', () => {
+  test('[graphql-t167] the fields of the baggage header are set in the operation context', async () => {
     // A trusted caller only (an internal service): isBaggageTrusted of the HTTP server.
     const memory = MemoryHttpProvider.create()
       .http({ contextPath: 'notes-api', isBaggageTrusted: true })
@@ -289,7 +291,7 @@ describe('[2.4] propagation', () => {
     testMatch.same(bodyOf(reply), { data: { tenant: 't-4' } });
   });
 
-  test('[2.4.2] the baggage of an untrusted caller never reaches the operation, by default', async () => {
+  test('[graphql-t168] the baggage of an untrusted caller never reaches the operation, by default', async () => {
     const reply = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',
@@ -299,7 +301,7 @@ describe('[2.4] propagation', () => {
     testMatch.same(bodyOf(reply), { data: { tenant: '' } });
   });
 
-  test('[2.4.3] SERVER_IS_BAGGAGE_TRUSTED trusts the callers as for the routes of the server', async () => {
+  test('[graphql-t169] SERVER_IS_BAGGAGE_TRUSTED trusts the callers as for the routes of the server', async () => {
     config.$testReset();
     config.load({ sources: [testTool.source({ SERVER_IS_BAGGAGE_TRUSTED: true })] });
     const reply = await server().inject({
@@ -311,7 +313,7 @@ describe('[2.4] propagation', () => {
     testMatch.same(bodyOf(reply), { data: { tenant: 't-5' } });
   });
 
-  test('[2.4.4] without a setting of the HTTP server, PROPAGATION_TRUSTED_KINDS with graphql decides', async () => {
+  test('[graphql-t170] without a setting of the HTTP server, PROPAGATION_TRUSTED_KINDS with graphql decides', async () => {
     const call = () =>
       server().inject({
         method: 'POST',
@@ -332,8 +334,8 @@ describe('[2.4] propagation', () => {
   });
 });
 
-describe('[2.5] answers in parts', () => {
-  test('[2.5.1] a client that accepts multipart/mixed gets @defer in parts; another gets an error', async () => {
+describe('answers in parts', () => {
+  test('[graphql-t171] a client that accepts multipart/mixed gets @defer in parts; another gets an error', async () => {
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
     graphqlHttp.mount(runtime());
     const query = '{ hello ... @defer { later } }';
@@ -364,8 +366,8 @@ brazilDef.setCallback(() => {
   callLanguage.set('pt-br');
 });
 
-describe('[2.6] locales', () => {
-  test('[2.6.1] Content-Language is the locale the language policy accepted', async () => {
+describe('locales', () => {
+  test('[graphql-t172] Content-Language is the locale the language policy accepted', async () => {
     errorTexts.use(
       new MapErrorTextSource({ pt: { NotFoundError: '{{entity}} {{id}} não encontrado' } }),
     );
@@ -386,8 +388,8 @@ describe('[2.6] locales', () => {
   });
 });
 
-describe('[2.7] media type of a POST', () => {
-  test('[2.7.1] a form, multipart or text body is refused with 415 and never runs', async () => {
+describe('media type of a POST', () => {
+  test('[graphql-t173] a form, multipart or text body is refused with 415 and never runs', async () => {
     const memory = server();
     for (const contentType of [
       'application/x-www-form-urlencoded',
@@ -412,7 +414,7 @@ describe('[2.7] media type of a POST', () => {
     }
   });
 
-  test('[2.7.2] application/json with a charset is taken; no Content-Type needs a parsed body', async () => {
+  test('[graphql-t174] application/json with a charset is taken; no Content-Type needs a parsed body', async () => {
     const memory = server();
     const json = await memory.inject({
       method: 'POST',
@@ -430,8 +432,8 @@ describe('[2.7] media type of a POST', () => {
   });
 });
 
-describe('[2.8] refused requests', () => {
-  test('[2.8.1] answer the public error envelope: the class name, its status and params', async () => {
+describe('refused requests', () => {
+  test('[graphql-t175] answer the public error envelope: the class name, its status and params', async () => {
     const memory = server();
     const variables = await memory.inject({
       method: 'POST',
@@ -484,7 +486,7 @@ describe('[2.8] refused requests', () => {
     assert.equal(mutation.headers['Content-Language'], undefined);
   });
 
-  test('[2.8.2] with error texts the refusal is localized in the default language and says so', async () => {
+  test('[graphql-t176] with error texts the refusal is localized in the default language and says so', async () => {
     errorTexts.use(
       new MapErrorTextSource({
         tr: { OperationInvalidError: 'İsteğin {{field}} alanı {{expected}} olmalı' },
@@ -501,8 +503,8 @@ describe('[2.8] refused requests', () => {
   });
 });
 
-describe('[2.9] Content-Language', () => {
-  test('[2.9.1] data of a call with a language names it', async () => {
+describe('Content-Language', () => {
+  test('[graphql-t177] data of a call with a language names it', async () => {
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
     graphqlHttp.mount(runtime(new PipelineSettings().use(turkishDef)));
     const reply = await memory.inject({
@@ -514,7 +516,7 @@ describe('[2.9] Content-Language', () => {
     assert.equal(reply.headers['Vary'], 'Accept-Language');
   });
 
-  test("[2.9.2] an error not written by the error texts names nothing: GraphQL's own, hidden 5xx", async () => {
+  test("[graphql-t178] an error not written by the error texts names nothing: GraphQL's own, hidden 5xx", async () => {
     errorTexts.use(new MapErrorTextSource({ tr: { NotFoundError: 'bulunamadı' } }));
     const memory = server();
     const invalid = await memory.inject({
@@ -533,7 +535,7 @@ describe('[2.9] Content-Language', () => {
     assert.equal(missing.headers['Content-Language'], 'en');
   });
 
-  test('[2.9.3] answers in parts name the language of a call that set one', async () => {
+  test('[graphql-t179] answers in parts name the language of a call that set one', async () => {
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
     graphqlHttp.mount(runtime(new PipelineSettings().use(turkishDef)));
     const parts = await memory.inject({
@@ -546,7 +548,7 @@ describe('[2.9] Content-Language', () => {
     assert.equal(parts.headers['Content-Language'], 'tr');
   });
 
-  test('[2.9.4] data of a call without a language of its own names nothing', async () => {
+  test('[graphql-t180] data of a call without a language of its own names nothing', async () => {
     const plain = await server().inject({
       method: 'POST',
       path: '/notes-api/graphql',

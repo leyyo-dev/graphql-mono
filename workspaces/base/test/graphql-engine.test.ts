@@ -4,9 +4,6 @@ import { strict as assert } from 'node:assert';
 import {
   asl,
   BaseError,
-  Inject,
-  Injectable,
-  type CallScoped,
   callLanguage,
   config,
   Container,
@@ -14,30 +11,34 @@ import {
   defineEnricher,
   defineLiteral,
   defineView,
-  generic,
   DeveloperError,
   errorTexts,
   Expose,
   Field,
   fieldGuard,
   ForbiddenError,
+  generic,
+  Inject,
+  Injectable,
   Input,
   MapErrorTextSource,
   MultipleError,
+  NoInput,
   NotFoundError,
   Output,
   PipelineSettings,
   registry,
   ROLES,
   setFqn,
+  testResets,
   Timeout,
   token,
+  tracing,
   type AnyClass,
+  type CallScoped,
+  type CallTracer,
   type DurationReport,
   type HandlerContext,
-  testResets,
-  tracing,
-  type CallTracer,
   type TraceSpan,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -159,7 +160,8 @@ class ProjectResolver {
 
   @GraphqlField({ isBatch: true })
   @Output('string[]')
-  owner(_input: unknown, ctx: HandlerContext): string[] {
+  @NoInput()
+  owner(_input: undefined, ctx: HandlerContext): string[] {
     batchRuns++;
     const parents = (graphqlEngine.parentsOf(ctx) ?? []) as { id: number }[];
     return parents.map((p) => `owner ${String(p.id)}`);
@@ -186,7 +188,8 @@ class ProjectResolver {
 
   @GraphqlField({ isBatch: true })
   @Output('string[]')
-  fieldOf(_input: unknown, ctx: HandlerContext): string[] {
+  @NoInput()
+  fieldOf(_input: undefined, ctx: HandlerContext): string[] {
     return (graphqlEngine.parentsOf(ctx) ?? []).map(() => graphqlCall.field ?? '');
   }
 
@@ -282,7 +285,8 @@ class TaskResolver {
 
   @GraphqlField()
   @Output('string')
-  label(_input: unknown, ctx: HandlerContext): string {
+  @NoInput()
+  label(_input: undefined, ctx: HandlerContext): string {
     const task = graphqlEngine.parentOf(ctx) as { id: number };
     calls.push(`label as ${String(asl.find(USER))}`);
     return `task ${String(task.id)}`;
@@ -347,8 +351,8 @@ afterEach(() => {
   config.$testReset();
 });
 
-describe('[6.1] operations', () => {
-  test('[6.1.1] runs a query: enum names, ISO times and field resolvers with their parent', async () => {
+describe('operations', () => {
+  test('[graphql-t32] runs a query: enum names, ISO times and field resolvers with their parent', async () => {
     const result = await runtime().execute({ query: '{ tasks { id status dueAt label } }' });
     assert.equal(result.errors, undefined);
     testMatch.same(result.data, {
@@ -356,7 +360,7 @@ describe('[6.1] operations', () => {
     });
   });
 
-  test('[6.1.2] runs a mutation with its arguments through the input pipeline', async () => {
+  test('[graphql-t33] runs a mutation with its arguments through the input pipeline', async () => {
     const result = await runtime().execute({
       query: 'mutation Close($id: Float!) { closeTask(id: $id) }',
       variables: { id: 7 },
@@ -364,7 +368,7 @@ describe('[6.1] operations', () => {
     testMatch.same(result.data, { closeTask: 7 });
   });
 
-  test('[6.1.3] answers a refused call with its name, status and params, never a code', async () => {
+  test('[graphql-t34] answers a refused call with its name, status and params, never a code', async () => {
     const result = await runtime().execute({ query: '{ task(id: 3) { id } }' });
     testMatch.same(result.data, { task: null });
     const [error] = result.errors ?? [];
@@ -378,7 +382,7 @@ describe('[6.1] operations', () => {
     assert.ok(!('code' in (error?.extensions ?? {})));
   });
 
-  test('[6.1.4] hides the message of a 5xx and keeps the other fields', async () => {
+  test('[graphql-t35] hides the message of a 5xx and keeps the other fields', async () => {
     const result = await runtime().execute({ query: '{ broken health }' });
     testMatch.same(result.data, { broken: null, health: 'ok' });
     const [error] = result.errors ?? [];
@@ -386,7 +390,7 @@ describe('[6.1] operations', () => {
     testMatch.like(error.extensions, { name: 'InternalError', status: 500 });
   });
 
-  test('[6.1.5] runs the app middleware once per operation, in the context the resolvers share', async () => {
+  test('[graphql-t36] runs the app middleware once per operation, in the context the resolvers share', async () => {
     calls.length = 0;
     const result = await runtime('identify', 'guard').execute(
       { query: '{ tasks { label } again: tasks { id } }' },
@@ -398,7 +402,7 @@ describe('[6.1] operations', () => {
     testMatch.same(calls, ['identify', 'guard', 'tasks as ada', 'tasks as ada', 'label as ada']);
   });
 
-  test('[6.1.6] ends the operation when an app check refuses it', async () => {
+  test('[graphql-t37] ends the operation when an app check refuses it', async () => {
     const result = await runtime('identify', 'guard').execute({ query: '{ tasks { id } }' });
     assert.equal(result.data, undefined);
     testMatch.like(result.errors?.[0]?.extensions, {
@@ -407,7 +411,7 @@ describe('[6.1] operations', () => {
     });
   });
 
-  test('[6.1.7] leaves out the app security middleware only when every root field is public', async () => {
+  test('[graphql-t38] leaves out the app security middleware only when every root field is public', async () => {
     calls.length = 0;
     const open = await runtime('identify', 'guard').execute({ query: '{ health __typename }' });
     testMatch.same(open.data, { health: 'ok', __typename: 'Query' });
@@ -416,7 +420,7 @@ describe('[6.1] operations', () => {
     testMatch.like(mixed.errors?.[0]?.extensions, { status: 403 });
   });
 
-  test('[6.1.15] runs the app security middleware when a field resolver below a public root is not public', async () => {
+  test('[graphql-t39] runs the app security middleware when a field resolver below a public root is not public', async () => {
     calls.length = 0;
     const open = await shopRuntime().execute({ query: '{ shop { id } }' });
     testMatch.same(open.data, { shop: { id: 1 } });
@@ -432,7 +436,7 @@ describe('[6.1] operations', () => {
     testMatch.same(calls, ['identify', 'guard', 'identify', 'guard']);
   });
 
-  test('[6.1.8] answers syntax and validation errors without running anything', async () => {
+  test('[graphql-t40] answers syntax and validation errors without running anything', async () => {
     calls.length = 0;
     const syntax = await runtime('identify').execute({ query: '{ tasks {' });
     assert.ok(syntax.errors?.[0]?.message.includes('Syntax Error'));
@@ -441,18 +445,18 @@ describe('[6.1] operations', () => {
     testMatch.same(calls, []);
   });
 
-  test('[6.1.9] runs every operation in a graphql context of its own', async () => {
+  test('[graphql-t41] runs every operation in a graphql context of its own', async () => {
     let seen: string | undefined;
     await runtime().execute({ query: '{ health }' }, () => {
       seen = asl.kind;
     });
     assert.equal(seen, 'graphql');
   });
-  test('[6.1.10] serves every registered resolver when none are given', async () => {
+  test('[graphql-t42] serves every registered resolver when none are given', async () => {
     const result = await graphqlEngine.create().execute({ query: '{ health }' });
     testMatch.same(result.data, { health: 'ok' });
   });
-  test('[6.1.11] sends a field of a view only in that view, null elsewhere', async () => {
+  test('[graphql-t43] sends a field of a view only in that view, null elsewhere', async () => {
     const result = await runtime().execute({
       query: '{ memo { title audit } adminMemo { title audit } }',
     });
@@ -462,7 +466,7 @@ describe('[6.1] operations', () => {
       adminMemo: { title: 'plan', audit: 'by ada' },
     });
   });
-  test('[6.1.12] runs a batch field once for every parent, once per set of arguments', async () => {
+  test('[graphql-t44] runs a batch field once for every parent, once per set of arguments', async () => {
     batchRuns = 0;
     const result = await runtime().execute({
       query: '{ projects { id owner a: code(prefix: "a") b: code(prefix: "b") } }',
@@ -479,7 +483,7 @@ describe('[6.1] operations', () => {
     assert.equal(batchRuns, 3);
   });
 
-  test('[6.1.13] fails every call of a batch that returns another number of results', async () => {
+  test('[graphql-t45] fails every call of a batch that returns another number of results', async () => {
     const result = await runtime().execute({ query: '{ projects { id broken } }' });
     testMatch.same(result.data, {
       projects: [1, 2, 3].map((id) => ({ id, broken: null })),
@@ -487,7 +491,7 @@ describe('[6.1] operations', () => {
     assert.equal(result.errors?.length, 3);
     testMatch.like(result.errors[0]?.extensions, { name: 'InternalError', status: 500 });
   });
-  test('[6.1.14] runs a paged list with the default paging of its input', async () => {
+  test('[graphql-t46] runs a paged list with the default paging of its input', async () => {
     const result = await runtime().execute({
       query:
         '{ first: projectList { items { id } pagination { limit offset total } } next: projectList(offset: 5) { items { id } } }',
@@ -499,7 +503,7 @@ describe('[6.1] operations', () => {
     });
   });
 
-  test('[6.1.16] a batch whose answer cannot be made fails its calls; none waits, nothing is unhandled', async () => {
+  test('[graphql-t47] a batch whose answer cannot be made fails its calls; none waits, nothing is unhandled', async () => {
     const result = await runtime().execute({ query: '{ projects { id unanswerable } }' });
     testMatch.same(result.data, {
       projects: [1, 2, 3].map((id) => ({ id, unanswerable: null })),
@@ -509,16 +513,16 @@ describe('[6.1] operations', () => {
   });
 });
 
-describe('[6.2] mistakes', () => {
-  test('[6.2.1] refuses an app check of the input stage', () => {
+describe('mistakes', () => {
+  test('[graphql-t48] refuses an app check of the input stage', () => {
     const error = testTool.errorOf(() => runtime('input'));
     assert.ok(error instanceof DeveloperError);
     assert.equal(error.code, 'leyyo.graphql.app-input-check');
   });
 });
 
-describe('[6.3] limits', () => {
-  test('[6.3.1] refuses an operation deeper than GRAPHQL_MAX_DEPTH before it runs', async () => {
+describe('limits', () => {
+  test('[graphql-t49] refuses an operation deeper than GRAPHQL_MAX_DEPTH before it runs', async () => {
     load({ GRAPHQL_MAX_DEPTH: '1' });
     calls.length = 0;
     const result = await runtime('identify').execute({ query: '{ tasks { id } }' });
@@ -531,7 +535,7 @@ describe('[6.3] limits', () => {
     testMatch.same(calls, []);
   });
 
-  test('[6.3.2] counts the fields of fragments and aliases against GRAPHQL_MAX_FIELDS', async () => {
+  test('[graphql-t50] counts the fields of fragments and aliases against GRAPHQL_MAX_FIELDS', async () => {
     load({ GRAPHQL_MAX_FIELDS: '3' });
     const result = await runtime().execute({
       query: '{ a: health b: health ...More } fragment More on Query { c: health d: health }',
@@ -547,7 +551,7 @@ describe('[6.3] limits', () => {
     );
   });
 
-  test('[6.3.3] answers introspection outside production and refuses it in production', async () => {
+  test('[graphql-t51] answers introspection outside production and refuses it in production', async () => {
     const query = '{ __schema { queryType { name } } __typename }';
     load({ GRAPHQL_MAX_DEPTH: '1' });
     testMatch.same((await runtime().execute({ query })).data, {
@@ -564,13 +568,13 @@ describe('[6.3] limits', () => {
     });
   });
 
-  test('[6.3.4] lets GRAPHQL_INTROSPECTION win over the environment', async () => {
+  test('[graphql-t52] lets GRAPHQL_INTROSPECTION win over the environment', async () => {
     load({ DEPLOY_ENV: 'production', GRAPHQL_INTROSPECTION: 'true' });
     const result = await runtime().execute({ query: '{ __type(name: "Query") { name } }' });
     testMatch.same(result.data, { __type: { name: 'Query' } });
   });
 
-  test('[6.3.5] measures each fragment once and stops at the first limit passed', async () => {
+  test('[graphql-t53] measures each fragment once and stops at the first limit passed', async () => {
     // Every fragment spreads the one before twice: 2^40 fields once expanded.
     const levels = Array.from(
       { length: 40 },
@@ -585,14 +589,14 @@ describe('[6.3] limits', () => {
     });
   });
 
-  test('[6.3.6] refuses an operation of more tokens than GRAPHQL_MAX_TOKENS before parsing it through', async () => {
+  test('[graphql-t54] refuses an operation of more tokens than GRAPHQL_MAX_TOKENS before parsing it through', async () => {
     load({ GRAPHQL_MAX_TOKENS: '5' });
     const result = await runtime().execute({ query: '{ a: health b: health c: health }' });
     assert.equal(result.data, undefined);
     assert.ok(result.errors?.[0]?.message.includes('tokens'));
   });
 
-  test('[6.3.7] counts the fields below __schema and __type against GRAPHQL_MAX_FIELDS', async () => {
+  test('[graphql-t55] counts the fields below __schema and __type against GRAPHQL_MAX_FIELDS', async () => {
     load({ GRAPHQL_MAX_FIELDS: '2' });
     const result = await runtime().execute({
       query: '{ __schema { queryType { name kind } } }',
@@ -602,7 +606,7 @@ describe('[6.3] limits', () => {
     });
   });
 
-  test('[6.3.8] answers introspection only on a developer machine or in development', async () => {
+  test('[graphql-t56] answers introspection only on a developer machine or in development', async () => {
     const query = '{ __type(name: "Query") { name } }';
     for (const env of ['staging', 'test']) {
       load({ DEPLOY_ENV: env });
@@ -617,13 +621,13 @@ describe('[6.3] limits', () => {
   });
 });
 
-describe('[6.4] error texts', () => {
+describe('error texts', () => {
   afterEach(() => {
     errorTexts.$testReset();
     callLanguage.$testReset();
   });
 
-  test("[6.4.1] answers an error in the call's language, the items of a multiple error too", async () => {
+  test("[graphql-t57] answers an error in the call's language, the items of a multiple error too", async () => {
     errorTexts.use(
       new MapErrorTextSource({
         tr: { NotFoundError: '{{entity}} {{id}} bulunamadı', MultipleError: 'Birden çok hata' },
@@ -641,7 +645,7 @@ describe('[6.4] error texts', () => {
     ]);
   });
 
-  test('[6.4.2] keeps the hidden message of a 5xx in every language', async () => {
+  test('[graphql-t58] keeps the hidden message of a 5xx in every language', async () => {
     errorTexts.use(new MapErrorTextSource({ tr: { InternalError: 'İç hata' } }));
     const result = await runtime().execute({ query: '{ broken }' }, () => {
       callLanguage.set('tr');
@@ -650,7 +654,7 @@ describe('[6.4] error texts', () => {
   });
 });
 
-describe('[6.5] durations and timeouts', () => {
+describe('durations and timeouts', () => {
   function withSettings(settings: PipelineSettings): GraphqlRuntime {
     const resolvers: AnyClass[] = [TaskResolver, MemoResolver, ProjectResolver];
     return graphqlEngine.create({
@@ -660,7 +664,7 @@ describe('[6.5] durations and timeouts', () => {
     });
   }
 
-  test('[6.5.1] reports the whole operation once, besides each resolver', async () => {
+  test('[graphql-t59] reports the whole operation once, besides each resolver', async () => {
     const reports: DurationReport[] = [];
     const settings = new PipelineSettings().configure({
       durationLimits: { warnMs: 10_000 },
@@ -678,7 +682,7 @@ describe('[6.5] durations and timeouts', () => {
     );
   });
 
-  test("[6.5.2] lets the app's @Timeout end the whole operation with a 504", async () => {
+  test("[graphql-t60] lets the app's @Timeout end the whole operation with a 504", async () => {
     const settings = new PipelineSettings().use(registry.get(Timeout), 20);
     const result = await withSettings(settings).execute({ query: '{ slow }' });
     assert.equal(result.data, undefined);
@@ -686,18 +690,18 @@ describe('[6.5] durations and timeouts', () => {
   });
 });
 
-describe('[6.6] call fields', () => {
-  test('[6.6.1] writes the operation once and the field of each resolver', async () => {
+describe('call fields', () => {
+  test('[graphql-t61] writes the operation once and the field of each resolver', async () => {
     const result = await runtime().execute({ query: 'query Named { callInfo }' });
     testMatch.same(result.data, { callInfo: 'query|Named|Query.callInfo' });
   });
 
-  test('[6.6.2] gives fields running at once a fork each, so they never see each other', async () => {
+  test('[graphql-t62] gives fields running at once a fork each, so they never see each other', async () => {
     const result = await runtime().execute({ query: '{ slowA slowB }' });
     testMatch.same(result.data, { slowA: 'Query.slowA', slowB: 'Query.slowB' });
   });
 
-  test('[6.6.3] writes the field of a batch in the fork of its run', async () => {
+  test('[graphql-t63] writes the field of a batch in the fork of its run', async () => {
     const result = await runtime().execute({ query: '{ projects { fieldOf } }' });
     testMatch.same(result.data, {
       projects: [1, 2, 3].map(() => ({ fieldOf: 'Project.fieldOf' })),
@@ -751,7 +755,7 @@ class TallyResolver {
   }
 }
 
-describe('[6.7] the call scope of an operation', () => {
+describe('the call scope of an operation', () => {
   const tallyRuntime = (): GraphqlRuntime =>
     graphqlEngine.create({
       resolvers: [TallyResolver],
@@ -762,7 +766,7 @@ describe('[6.7] the call scope of an operation', () => {
     tallyEvents.length = 0;
   });
 
-  test('[6.7.1] the resolvers of one operation share one instance, completed once', async () => {
+  test('[graphql-t64] the resolvers of one operation share one instance, completed once', async () => {
     const result = await tallyRuntime().execute({ query: '{ first second }' });
     const data = result.data as { first: number; second: number };
     assert.equal(data.first, data.second);
@@ -772,14 +776,14 @@ describe('[6.7] the call scope of an operation', () => {
     ]);
   });
 
-  test('[6.7.2] an operation with errors fails the instances instead of completing them', async () => {
+  test('[graphql-t65] an operation with errors fails the instances instead of completing them', async () => {
     const result = await tallyRuntime().execute({ query: '{ first broken }' });
     assert.equal(result.errors?.length, 1);
     testMatch.same(tallyEvents, [testMatch.text(/^fail \d+ /), testMatch.text(/^release \d+$/)]);
   });
 });
 
-describe('[6.8] traces of an operation', () => {
+describe('traces of an operation', () => {
   interface Recorded {
     readonly name: string;
     readonly parent: string | undefined;
@@ -813,7 +817,7 @@ describe('[6.8] traces of an operation', () => {
     load({});
   });
 
-  test('[6.8.1] an operation is a span named after it, the parent of its resolvers', async () => {
+  test('[graphql-t66] an operation is a span named after it, the parent of its resolvers', async () => {
     tracing.use(tracer);
     const result = await runtime().execute({ query: 'query Board { tasks { id } health }' });
     assert.equal(result.errors, undefined);
@@ -834,7 +838,7 @@ describe('[6.8] traces of an operation', () => {
     );
   });
 
-  test('[6.8.2] the trace context of the caller is the parent; an error ends the span with it', async () => {
+  test('[graphql-t67] the trace context of the caller is the parent; an error ends the span with it', async () => {
     tracing.use(tracer);
     await runtime().execute({ query: '{ task(id: 3) { id } }' }, () => {
       tracing.extract({ traceparent: 'caller' });
@@ -899,14 +903,14 @@ class TickResolver {
   }
 }
 
-describe('[6.9] subscriptions', () => {
+describe('subscriptions', () => {
   const tickRuntime = (): GraphqlRuntime =>
     graphqlEngine.create({
       resolvers: [TickResolver],
       container: new Container({ classes: [TickResolver] }),
     });
 
-  test('[6.9.1] a subscription gives one result per item, each through @Output', async () => {
+  test('[graphql-t68] a subscription gives one result per item, each through @Output', async () => {
     const events = await tickRuntime().subscribe({
       query: 'subscription { ticks(count: 2) { n label } }',
     });
@@ -922,7 +926,7 @@ describe('[6.9] subscriptions', () => {
     assert.equal(tickRuntime().schema.getSubscriptionType()?.name, 'Subscription');
   });
 
-  test('[6.9.2] over execute a subscription is refused; a method that answers once is a developer error', async () => {
+  test('[graphql-t69] over execute a subscription is refused; a method that answers once is a developer error', async () => {
     const runtime = tickRuntime();
     const refused = await runtime.execute({ query: 'subscription { ticks(count: 1) { n } }' });
     assert.ok(refused.errors?.[0]?.message.includes('WebSocket'));
@@ -932,7 +936,7 @@ describe('[6.9] subscriptions', () => {
     assert.equal((once as { errors?: unknown[] }).errors?.length, 1);
   });
 
-  test('[6.9.3] an error after the first event ends the stream with an answered error: a 5xx hidden, a public error with its text', async () => {
+  test('[graphql-t70] an error after the first event ends the stream with an answered error: a 5xx hidden, a public error with its text', async () => {
     const runtime = tickRuntime();
     const read = async (count: number): Promise<Record<string, unknown>[]> => {
       const events = await runtime.subscribe({
@@ -961,20 +965,22 @@ describe('[6.9] subscriptions', () => {
     assert.notEqual(missing?.message, 'Internal error');
   });
 
-  test('[6.9.4] a stopped subscription aborts its signal; a source that ignores it is left after the grace', async () => {
+  test('[graphql-t71] a stopped subscription aborts its signal; a source that ignores it is left after the grace', async () => {
     const seen: AbortSignal[] = [];
     @GraphqlResolver()
     class WaitingResolver {
       @GraphqlQuery()
       @Output('boolean')
-      isOpen(_input: unknown, ctx: HandlerContext): boolean {
+      @NoInput()
+      isOpen(_input: undefined, ctx: HandlerContext): boolean {
         seen.push(ctx.get(GRAPHQL_SIGNAL));
         return !ctx.get(GRAPHQL_SIGNAL).aborted;
       }
 
       @GraphqlSubscription()
       @Output(TickDto)
-      async *heeding(_input: unknown, ctx: HandlerContext): AsyncIterable<TickDto> {
+      @NoInput()
+      async *heeding(_input: undefined, ctx: HandlerContext): AsyncIterable<TickDto> {
         const signal = ctx.get(GRAPHQL_SIGNAL);
         seen.push(signal);
         yield Object.assign(new TickDto(), { n: 1, label: 'first' });
@@ -1013,13 +1019,14 @@ describe('[6.9] subscriptions', () => {
     assert.equal(seen[1]?.aborted, true);
   });
 
-  test('[6.9.5] a signal of the transport is joined: the signal of the operation ends with it, that of the transport stays', async () => {
+  test('[graphql-t72] a signal of the transport is joined: the signal of the operation ends with it, that of the transport stays', async () => {
     const seen: AbortSignal[] = [];
     @GraphqlResolver()
     class SignalResolver {
       @GraphqlQuery()
       @Output('boolean')
-      given(_input: unknown, ctx: HandlerContext): boolean {
+      @NoInput()
+      given(_input: undefined, ctx: HandlerContext): boolean {
         seen.push(ctx.get(GRAPHQL_SIGNAL));
         return true;
       }
@@ -1037,7 +1044,7 @@ describe('[6.9] subscriptions', () => {
     assert.equal(seen[0]?.aborted, true);
   });
 
-  test('[6.9.6] a source that fails after the client left is never an unhandled rejection', async () => {
+  test('[graphql-t73] a source that fails after the client left is never an unhandled rejection', async () => {
     @GraphqlResolver()
     class FailingResolver {
       @GraphqlQuery()
@@ -1048,7 +1055,8 @@ describe('[6.9] subscriptions', () => {
 
       @GraphqlSubscription()
       @Output(TickDto)
-      async *failing(_input: unknown, ctx: HandlerContext): AsyncIterable<TickDto> {
+      @NoInput()
+      async *failing(_input: undefined, ctx: HandlerContext): AsyncIterable<TickDto> {
         const signal = ctx.get(GRAPHQL_SIGNAL);
         yield Object.assign(new TickDto(), { n: 1, label: 'first' });
         await new Promise((resolve) => {
@@ -1083,14 +1091,14 @@ describe('[6.9] subscriptions', () => {
   });
 });
 
-describe('[6.10] @defer and @stream', () => {
+describe('@defer and @stream', () => {
   const tickRuntime = (): GraphqlRuntime =>
     graphqlEngine.create({
       resolvers: [TickResolver],
       container: new Container({ classes: [TickResolver] }),
     });
 
-  test('[6.10.1] a deferred field comes in a later payload; execute refuses parts', async () => {
+  test('[graphql-t74] a deferred field comes in a later payload; execute refuses parts', async () => {
     const runtime = tickRuntime();
     const query = '{ ping ... @defer { slow } }';
     const payloads = await runtime.subscribe({ query });
@@ -1132,7 +1140,8 @@ class EmployeeResolver {
 
   @GraphqlField()
   @Output('leyyo.core.Integer')
-  bonus(_input: unknown, ctx: HandlerContext): number {
+  @NoInput()
+  bonus(_input: undefined, ctx: HandlerContext): number {
     const employee = graphqlEngine.parentOf(ctx) as EmployeeDto;
     resolved.push(`bonus ${employee.name}`);
     return (employee.salary ?? 0) / 10;
@@ -1140,14 +1149,15 @@ class EmployeeResolver {
 
   @GraphqlField({ isBatch: true })
   @Output('leyyo.core.PlainText[]')
-  rank(_input: unknown, ctx: HandlerContext): string[] {
+  @NoInput()
+  rank(_input: undefined, ctx: HandlerContext): string[] {
     const employees = graphqlEngine.parentsOf(ctx) as EmployeeDto[];
     resolved.push(`rank ${String(employees.length)}`);
     return employees.map((e) => `rank of ${e.name}`);
   }
 }
 
-describe('[6.11] field rules of @leyyo/security', () => {
+describe('field rules of @leyyo/security', () => {
   const employeeRuntime = (): GraphqlRuntime =>
     graphqlEngine.create({
       resolvers: [EmployeeResolver],
@@ -1164,7 +1174,7 @@ describe('[6.11] field rules of @leyyo/security', () => {
     fieldGuard.$testReset();
   });
 
-  test('[6.11.1] a field a caller may not see is null, also when a field resolver gives it', async () => {
+  test('[graphql-t75] a field a caller may not see is null, also when a field resolver gives it', async () => {
     const result = await employeeRuntime().execute({ query });
     assert.equal(result.errors, undefined);
     testMatch.same(result.data, {
@@ -1176,7 +1186,7 @@ describe('[6.11] field rules of @leyyo/security', () => {
     testMatch.same(resolved, ['rank 2']);
   });
 
-  test('[6.11.2] a caller who may see it gets the value from the field resolver', async () => {
+  test('[graphql-t76] a caller who may see it gets the value from the field resolver', async () => {
     const result = await employeeRuntime().execute({ query }, (ctx) => {
       ctx.set(ROLES, ['hr']);
     });
@@ -1190,7 +1200,7 @@ describe('[6.11] field rules of @leyyo/security', () => {
     testMatch.same(resolved, ['bonus ada', 'bonus alan', 'rank 2']);
   });
 
-  test('[6.11.3] a denied batch field never runs and is null for every parent', async () => {
+  test('[graphql-t77] a denied batch field never runs and is null for every parent', async () => {
     const result = await employeeRuntime().execute(
       { query: '{ employees { name rank } }' },
       (ctx) => {
@@ -1207,7 +1217,7 @@ describe('[6.11] field rules of @leyyo/security', () => {
     testMatch.same(resolved, []);
   });
 
-  test('[6.11.4] fields with view rules are nullable in the schema', () => {
+  test('[graphql-t78] fields with view rules are nullable in the schema', () => {
     const text = printSchema(employeeRuntime().schema);
     assert.ok(
       text.includes(
@@ -1224,7 +1234,7 @@ describe('[6.11] field rules of @leyyo/security', () => {
   });
 });
 
-describe('[6.12] scalars on the wire', () => {
+describe('scalars on the wire', () => {
   // Velo: a branch ledger counts past 2^53; its clerk is a person of the dictionary.
   class LedgerKeyDto {
     @Field('bigint') number!: bigint;
@@ -1254,7 +1264,7 @@ describe('[6.12] scalars on the wire', () => {
     }
   }
 
-  test('[6.12.1] a Long is read from text and sent as text, an Email and a DateTime as text', async () => {
+  test('[graphql-t79] a Long is read from text and sent as text, an Email and a DateTime as text', async () => {
     const result = await graphqlEngine
       .create({
         resolvers: [LedgerResolver],

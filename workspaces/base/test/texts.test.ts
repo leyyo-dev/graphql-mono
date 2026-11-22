@@ -13,8 +13,8 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 // Every exported error class has an en text (the leyyo `txt` rule).
 const texts = en as Record<string, Record<string, string> | undefined>;
 
-describe('[3.1] en texts', () => {
-  test('[3.1.1] every error class has a text', () => {
+describe('en texts', () => {
+  test('[graphql-t141] every error class has a text', () => {
     const errors = texts['leyyo.graphql.error'] ?? {};
     for (const cls of [
       UnknownEnumNameError,

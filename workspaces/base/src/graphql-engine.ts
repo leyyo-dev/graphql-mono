@@ -737,11 +737,16 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           throw graphqlErrors.of(result);
         }
         if (result.stream === undefined) {
-          throw new DeveloperError('leyyo.graphql.subscription-not-iterable', {
-            field: this._fieldOf(info),
-            hint: 'A @GraphqlSubscription method gives the events of the subscription, one per item of an async iterable.',
-            fix: 'Return an async iterable (an async * method), or make it a @GraphqlQuery to answer once.',
-          });
+          const field = this._fieldOf(info);
+          throw new DeveloperError(
+            'leyyo.graphql.subscription-not-iterable',
+            `The subscription ${field} must return an async iterable`,
+            {
+              field,
+              hint: 'A @GraphqlSubscription method gives the events of the subscription, one per item of an async iterable.',
+              fix: 'Return an async iterable (an async * method), or make it a @GraphqlQuery to answer once.',
+            },
+          );
         }
         return result.stream;
       });

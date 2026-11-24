@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphql-ws",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "description": "GraphQL subscriptions of a Leyyo service over WebSocket (graphql-transport-ws), on the port of the http-server of @leyyo/server",
   "keywords": [
     "leyyo",
@@ -11,13 +11,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/graphql-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/graphql-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/graphql-mono/issues"
+    "url": "https://github.com/leyyo-dev/graphql-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/graphql-mono.git",
+    "url": "git+https://github.com/leyyo-dev/graphql-mono.git",
     "directory": "workspaces/ws"
   },
   "license": "ISC",

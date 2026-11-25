@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
   asl,
+  callHandler,
   BaseError,
   callLanguage,
   config,
@@ -239,7 +240,12 @@ class TaskResolver {
   @GraphqlQuery()
   @Output('string')
   callInfo(): string {
-    return [graphqlCall.operationType, graphqlCall.operationName, graphqlCall.field].join('|');
+    return [
+      graphqlCall.operationType,
+      graphqlCall.operationName,
+      graphqlCall.field,
+      callHandler.source,
+    ].join('|');
   }
 
   @GraphqlQuery()
@@ -715,7 +721,7 @@ describe('durations and timeouts', () => {
 describe('call fields', () => {
   test('[graphql-t61] writes the operation once and the field of each resolver', async () => {
     const result = await runtime().execute({ query: 'query Named { callInfo }' });
-    testMatch.same(result.data, { callInfo: 'query|Named|Query.callInfo' });
+    testMatch.same(result.data, { callInfo: 'query|Named|Query.callInfo|Query.callInfo' });
   });
 
   test('[graphql-t62] gives fields running at once a fork each, so they never see each other', async () => {

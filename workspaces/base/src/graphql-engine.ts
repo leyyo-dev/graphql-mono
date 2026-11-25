@@ -1,5 +1,6 @@
 import {
   asl,
+  callHandler,
   BaseError,
   callRunner,
   CommonConfig,
@@ -767,7 +768,9 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   private _subscriber(plan: HandlerPlan): GraphQLFieldResolver<unknown, unknown> {
     return (source, args, context, info) =>
       asl.fork(CONTEXT, async () => {
-        graphqlCall.set('field', this._fieldOf(info));
+        const field = this._fieldOf(info);
+        graphqlCall.set('field', field);
+        callHandler.set('source', field);
         const result = await plan.invoke(args, (ctx) => {
           for (const [key, value] of (context as OperationState).locals) {
             ctx.setLocal(key, value);
@@ -778,7 +781,6 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           throw graphqlErrors.of(result);
         }
         if (result.stream === undefined) {
-          const field = this._fieldOf(info);
           throw new DeveloperError(
             'leyyo.graphql.subscription-not-iterable',
             `The subscription ${field} must return an async iterable`,
@@ -800,7 +802,9 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   private _resolver(plan: HandlerPlan): GraphQLFieldResolver<unknown, unknown> {
     return (source, args, context, info) =>
       asl.fork(CONTEXT, async () => {
-        graphqlCall.set('field', this._fieldOf(info));
+        const field = this._fieldOf(info);
+        graphqlCall.set('field', field);
+        callHandler.set('source', field);
         const result = await plan.invoke(args, (ctx) => {
           for (const [key, value] of (context as OperationState).locals) {
             ctx.setLocal(key, value);
@@ -873,6 +877,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   private async _runBatch(plan: HandlerPlan, batch: Batch): Promise<void> {
     return asl.fork(CONTEXT, () => {
       graphqlCall.set('field', batch.field);
+      callHandler.set('source', batch.field);
       return this._runBatchIn(plan, batch);
     });
   }

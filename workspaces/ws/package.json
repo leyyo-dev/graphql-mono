@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphql-ws",
-  "version": "2.0.14",
+  "version": "2.0.15",
   "description": "GraphQL subscriptions of a Leyyo service over WebSocket (graphql-transport-ws), on the port of the http-server of @leyyo/server",
   "keywords": [
     "leyyo",
@@ -36,7 +36,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=26"
+    "node": ">=24"
   },
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",

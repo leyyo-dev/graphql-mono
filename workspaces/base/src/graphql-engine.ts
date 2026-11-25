@@ -559,10 +559,6 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     }
   }
 
-  /**
-   * The first error of a result as the error the resolver threw: GraphQL wraps it (with the path
-   * of the field) around the error `toGraphqlError` made, which keeps it as its `cause`.
-   */
   /** The answer of an operation refused by a limit before anything ran: its error, no `data`. */
   private _limitRefused(e: unknown): ExecutionResult {
     const refused = toErrorResult(e, asl.correlationId);
@@ -599,6 +595,10 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     return false;
   }
 
+  /**
+   * The first error of a result as the error the resolver threw: GraphQL wraps it (with the path
+   * of the field) around the error `toGraphqlError` made, which keeps it as its `cause`.
+   */
   private _failureOf(result: ExecutionResult): BaseError | undefined {
     let error: unknown = result.errors?.[0];
     while (error instanceof GraphQLError && error.cause !== undefined) {

@@ -146,7 +146,11 @@ const result = await runtime.execute({ query: '{ orders { id status } }' });
 
 Each operation runs in its own `graphql` context: the app's middleware once, then every resolver
 with its own middleware, in that context. A failed resolver nulls only its field; its error has
-`extensions: { name, status, params, correlation }`. A field resolver reads its parent with
+`extensions: { name, status, params, correlation }`: `name` is the FQN of the error's class
+(`leyyo.core.NotFoundError`; only a hidden 5xx is `InternalError`), `params` its public JSON's
+params, with the reserved `$` ones as every Leyyo error answer carries them (`{ entity: 'task',
+id: 3, $status: 404 }`, as in an HTTP body: `reviveError` of a caller reads `$status` of a class
+it does not know). A field resolver reads its parent with
 `graphqlEngine.parentOf(ctx)`.
 
 `runtime.subscribe(request)` starts a subscription the same way (the app's middleware once, when
@@ -156,7 +160,9 @@ it starts) and gives its events, one `ExecutionResult` each; it runs any other o
 
 The schema has `@defer` and `@stream`: a client asks for a part of the answer to come later
 (`{ order(id: 7) { id ... @defer { invoices { total } } } }`). `subscribe` gives the first result,
-then each later part (`{ incremental, completed, hasNext }`, `GraphqlPayload`); `execute`, for a
+then each later part (`GraphqlPayload`). The first result names the parts to come:
+`{ data, pending: [{ id: '0', path: [] }], hasNext: true }`; each later one fills them in
+(`{ incremental: [{ id: '0', data }], completed: [{ id: '0' }], hasNext }`). `execute`, for a
 transport that answers once, stops the later parts and answers an error.
 
 ## Batch fields
@@ -164,7 +170,8 @@ transport that answers once, stops the later parts and answers an error.
 ```ts
 @GraphqlField({ isBatch: true })
 @Output('CustomerDto[]')
-customer(_input: unknown, ctx: HandlerContext): Promise<CustomerDto[]> {
+@NoInput()
+customer(_input: undefined, ctx: HandlerContext): Promise<CustomerDto[]> {
   const orders = graphqlEngine.parentsOf(ctx) as OrderDto[];
   return this.customers.getMany(orders.map((o) => o.customerId));
 }
@@ -172,6 +179,12 @@ customer(_input: unknown, ctx: HandlerContext): Promise<CustomerDto[]> {
 
 Called once for every order of the operation, not once per order; one result per parent, in
 their order.
+
+A field resolver that takes no arguments carries `@NoInput()` (of `@leyyo/core`) and names its
+first parameter `_input: undefined`. Without it, a method whose input has no type (`_input:
+unknown`, no `@Input`, no signature recorded by `leyyo gen`) is refused at `graphqlEngine.create`
+(`leyyo.core.handler.untyped-input`: "The input of X.customer is unknown"), as an unchecked input
+would be.
 
 ## Field rules
 
@@ -190,7 +203,8 @@ class EmployeeDto {
 class EmployeeResolver {
   @GraphqlField()
   @Output('integer')
-  bonus(_input: unknown, ctx: HandlerContext): number { ... } // runs only for the role hr
+  @NoInput()
+  bonus(_input: undefined, ctx: HandlerContext): number { ... } // runs only for the role hr
 }
 ```
 
@@ -203,8 +217,11 @@ class EmployeeResolver {
 | `GRAPHQL_MAX_TOKENS`    | `10000`                                             | most tokens of its text     |
 | `GRAPHQL_INTROSPECTION` | on only with `IS_LOCAL` or `DEPLOY_ENV=development` | `__schema` and `__type`     |
 
-An operation beyond them is refused before anything runs (`QueryTooDeepError`,
-`QueryTooLargeError`, `IntrospectionOffError`).
+An operation beyond them is refused before anything runs, with no `data` (400 over HTTP):
+`QueryTooDeepError` (`depth`, `maxDepth`), `QueryTooLargeError` (`fields`, `maxFields`),
+`QueryTooLongError` (`maxTokens`; graphql-js stops parsing at the token past the limit) or
+`IntrospectionOffError`. A text that cannot be parsed within the limit keeps the syntax error of
+graphql-js (`Syntax Error: ...`, no `extensions`).
 
 ## Enum names
 
@@ -225,3 +242,10 @@ name already and is published as it is (`'TR'` → `TR`, `'UP'` → `UP`, `'alwa
 `SET_NULL`, and back). Any other value that is not kebab-case is a `DeveloperError`
 (`leyyo.graphql.enum.invalid-value`), two values of one list with the same name are one too
 (`leyyo.graphql.enum.name-clash`); a name of no value is an `UnknownEnumNameError` (400).
+
+## Breaking
+
+- Next release (after the current version): an operation past `GRAPHQL_MAX_TOKENS` is answered
+  with `QueryTooLongError` (`extensions: { name: 'leyyo.graphql.QueryTooLongError', status: 400,
+params }`, 400 over HTTP) instead of the bare `Syntax Error: Document contains more than N
+tokens` of graphql-js; tell it apart by `extensions.name`.

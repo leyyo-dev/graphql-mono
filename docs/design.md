@@ -125,7 +125,10 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   | introspection (`__schema`, `__type`)                             | `GRAPHQL_INTROSPECTION` | on only with `IS_LOCAL` or `DEPLOY_ENV=development`, off elsewhere |
 - The check runs after validation and before any middleware or resolver; a refused operation
   has no `data` (400 over HTTP): `QueryTooDeepError` (`depth`, `maxDepth`),
-  `QueryTooLargeError` (`fields`, `maxFields`), `IntrospectionOffError`.
+  `QueryTooLargeError` (`fields`, `maxFields`), `IntrospectionOffError`. Past
+  `GRAPHQL_MAX_TOKENS` graphql-js stops parsing with a syntax error that names the limit only in
+  its message; the engine lexes the text again up to that token (only on that failing path) and
+  answers `QueryTooLongError` (`maxTokens`) when the error stands at it.
 - The schema's own fields (`__schema`, `__type` and everything below them) count against
   `GRAPHQL_MAX_FIELDS` but not against `GRAPHQL_MAX_DEPTH`, so a client's introspection query
   fits the depth; `__typename` is always allowed. Each fragment is measured once and the walk

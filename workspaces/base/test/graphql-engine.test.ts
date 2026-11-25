@@ -382,6 +382,17 @@ describe('operations', () => {
     assert.ok(!('code' in (error?.extensions ?? {})));
   });
 
+  test('[graphql-t199] answers the params of the error as its public JSON gives them, $status too', async () => {
+    const result = await runtime().execute({ query: '{ task(id: 3) { id } }' });
+    // The reserved `$` params travel as in every Leyyo error answer (HTTP bodies alike):
+    // `reviveError` of a caller reads `$status` of a class it does not know.
+    testMatch.same(result.errors?.[0]?.extensions['params'], {
+      entity: 'task',
+      id: 3,
+      $status: 404,
+    });
+  });
+
   test('[graphql-t35] hides the message of a 5xx and keeps the other fields', async () => {
     const result = await runtime().execute({ query: '{ broken health }' });
     testMatch.same(result.data, { broken: null, health: 'ok' });
@@ -593,7 +604,18 @@ describe('limits', () => {
     load({ GRAPHQL_MAX_TOKENS: '5' });
     const result = await runtime().execute({ query: '{ a: health b: health c: health }' });
     assert.equal(result.data, undefined);
-    assert.ok(result.errors?.[0]?.message.includes('tokens'));
+    testMatch.like(result.errors?.[0]?.extensions, {
+      name: 'leyyo.graphql.QueryTooLongError',
+      status: 400,
+      params: { maxTokens: 5 },
+    });
+    // A syntax error within the limit stays the syntax error of graphql-js, also in a long text.
+    load({ GRAPHQL_MAX_TOKENS: '6' });
+    const broken = await runtime().execute({ query: '{ a: } b: health c: health d: health }' });
+    assert.ok(broken.errors?.[0]?.message.startsWith('Syntax Error'));
+    assert.equal(broken.errors?.[0]?.extensions['name'], undefined);
+    load({ GRAPHQL_MAX_TOKENS: '5' }); // exactly its tokens
+    testMatch.same((await runtime().execute({ query: '{ a: health }' })).data, { a: 'ok' });
   });
 
   test('[graphql-t55] counts the fields below __schema and __type against GRAPHQL_MAX_FIELDS', async () => {
@@ -1107,7 +1129,11 @@ describe('@defer and @stream', () => {
     for await (const payload of payloads as AsyncIterable<Record<string, unknown>>) {
       got.push(payload);
     }
-    testMatch.like(got[0], { data: { ping: 'pong' }, hasNext: true });
+    testMatch.like(got[0], {
+      data: { ping: 'pong' },
+      pending: [{ id: '0', path: [] }],
+      hasNext: true,
+    });
     testMatch.like(got.at(-1), { hasNext: false });
     assert.ok(JSON.stringify(got.slice(1)).includes('"slow":"late"'));
     const once = await runtime.execute({ query });

@@ -6,6 +6,7 @@ import {
   OperationInvalidError,
   QueryTooDeepError,
   QueryTooLargeError,
+  QueryTooLongError,
   UnknownEnumNameError,
 } from '@leyyo/graphql';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
@@ -20,6 +21,7 @@ describe('en texts', () => {
       UnknownEnumNameError,
       QueryTooDeepError,
       QueryTooLargeError,
+      QueryTooLongError,
       IntrospectionOffError,
       OperationInvalidError,
       MutationOverGetError,

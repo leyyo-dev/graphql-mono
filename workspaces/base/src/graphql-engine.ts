@@ -26,7 +26,10 @@ import {
   subscribe,
   getOperationAST,
   GraphQLError,
+  Lexer,
   parse,
+  Source,
+  TokenKind,
   TypeInfo,
   validate,
   visit,
@@ -48,6 +51,7 @@ import { GraphqlConfig } from './config/graphql.config.ts';
 import { IntrospectionOffError } from './introspection-off.error.ts';
 import { QueryTooDeepError } from './query-too-deep.error.ts';
 import { QueryTooLargeError } from './query-too-large.error.ts';
+import { QueryTooLongError } from './query-too-long.error.ts';
 import { resolverClasses, type GraphqlEndpoint } from './resolver.ts';
 import { schemaBuilder } from './schema-builder.ts';
 
@@ -420,9 +424,13 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     isSubscribing: boolean,
   ): Promise<ExecutionResult | AsyncIterable<GraphqlPayload>> {
     let document: DocumentNode;
+    const { maxTokens } = config.get(GraphqlConfig);
     try {
-      document = parse(request.query, { maxTokens: config.get(GraphqlConfig).maxTokens });
+      document = parse(request.query, { maxTokens });
     } catch (e) {
+      if (e instanceof GraphQLError && this._isTooLong(request.query, maxTokens, e)) {
+        return this._limitRefused(new QueryTooLongError({ maxTokens }));
+      }
       return { errors: [e instanceof GraphQLError ? e : new GraphQLError(String(e))] };
     }
     const problems = validate(this.schema, document);
@@ -436,10 +444,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     try {
       this._checkLimits(document, operation);
     } catch (e) {
-      const refused = toErrorResult(e, asl.correlationId);
-      return {
-        errors: [refused.ok ? new GraphQLError('Internal error') : graphqlErrors.of(refused)],
-      };
+      return this._limitRefused(e);
     }
     const kind = operation.operation;
     if (kind === 'subscription' && !isSubscribing) {
@@ -558,6 +563,42 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
    * The first error of a result as the error the resolver threw: GraphQL wraps it (with the path
    * of the field) around the error `toGraphqlError` made, which keeps it as its `cause`.
    */
+  /** The answer of an operation refused by a limit before anything ran: its error, no `data`. */
+  private _limitRefused(e: unknown): ExecutionResult {
+    const refused = toErrorResult(e, asl.correlationId);
+    return {
+      errors: [refused.ok ? new GraphQLError('Internal error') : graphqlErrors.of(refused)],
+    };
+  }
+
+  /**
+   * Whether `parse` stopped at the token limit, not at a syntax error: graphql-js aborts when it
+   * reads token `maxTokens + 1` and names it only in its message, so the text is lexed again up
+   * to that token (at most `maxTokens + 1` tokens, only on this failing path) and the error must
+   * stand at its start.
+   */
+  private _isTooLong(query: string, maxTokens: number, error: GraphQLError): boolean {
+    const at = error.positions?.[0];
+    if (at === undefined) {
+      return false;
+    }
+    try {
+      const lexer = new Lexer(new Source(query));
+      for (let count = 1; count <= maxTokens + 1; count++) {
+        const token = lexer.advance();
+        if (token.kind === TokenKind.EOF) {
+          return false;
+        }
+        if (count === maxTokens + 1) {
+          return token.start === at;
+        }
+      }
+    } catch {
+      // A text the lexer refuses before the limit is a syntax error.
+    }
+    return false;
+  }
+
   private _failureOf(result: ExecutionResult): BaseError | undefined {
     let error: unknown = result.errors?.[0];
     while (error instanceof GraphQLError && error.cause !== undefined) {

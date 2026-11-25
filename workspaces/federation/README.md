@@ -45,7 +45,7 @@ npm install @leyyo/core @leyyo/graphql @leyyo/graphql-federation
 ```
 
 ```ts
-import { Field, Input, Output, type HandlerContext } from '@leyyo/core';
+import { Field, Input, NoInput, Output, type HandlerContext } from '@leyyo/core';
 import { GraphqlField, GraphqlResolver, graphqlEngine } from '@leyyo/graphql';
 import {
   GraphqlExternal,
@@ -76,7 +76,8 @@ class BikeResolver {
   @GraphqlField()
   @GraphqlRequires('weightGrams')
   @Output('number')
-  dayRate(_input: unknown, ctx: HandlerContext): number {
+  @NoInput()
+  dayRate(_input: undefined, ctx: HandlerContext): number {
     return 10 + (graphqlEngine.parentOf(ctx) as BikeDto).weightGrams / 1000;
   }
 }
@@ -96,6 +97,12 @@ made afterwards, also the one `GraphqlHttpHost` makes at bootstrap, answers:
   pipeline. A plain answer keeps the representation's other fields, the `@external` ones a
   `@requires` asked for, so a field resolver reads them from its parent. A representation that
   fails is `null` with its error; the others stay.
+
+A reference resolver is not a field of the schema: `_entities` answers the entity of its
+`@GraphqlResolver(Type)` (`Bike` above). Its `@Output` only whitelists what it returns, so an
+output that is a key class of its own (`BikeKeyDto`) has no type in the SDL, as intended; the
+router reads the answer as a `Bike`, and its other fields come from the representation or from the
+field resolvers.
 
 The router is a caller like any other: the app's security middleware checks the operations of
 `_service` and `_entities` with the router's token, and the user's token the router forwards

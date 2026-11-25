@@ -55,4 +55,5 @@ export { MutationOverGetError } from './mutation-over-get.error.ts';
 export { OperationInvalidError } from './operation-invalid.error.ts';
 export { QueryTooDeepError } from './query-too-deep.error.ts';
 export { QueryTooLargeError } from './query-too-large.error.ts';
+export { QueryTooLongError } from './query-too-long.error.ts';
 export { UnknownEnumNameError } from './unknown-enum-name.error.ts';

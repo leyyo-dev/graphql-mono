@@ -123,7 +123,8 @@ export class OrderFieldsResolver {
 
   @GraphqlField({ isBatch: true })
   @Output('CustomerDto[]')
-  async customer(_input: unknown, ctx: HandlerContext): Promise<CustomerDto[]> {
+  @NoInput()
+  async customer(_input: undefined, ctx: HandlerContext): Promise<CustomerDto[]> {
     const parents = graphqlEngine.parentsOf(ctx) as OrderDto[];
     const found = await this.customers.getMany(parents.map((p) => p.customerId));
     const byId = new Map(found.map((c) => [c.id, c]));
@@ -208,8 +209,8 @@ GraphQL Yoga's armor plugins do this well, outside Nest's default setup.
 **What Leyyo offers.** `GraphqlConfig` (`GRAPHQL_*`) sets `maxDepth` (10), `maxFields` (500,
 fragments expanded, aliases counted), `maxTokens` (10 000, checked while parsing) and
 `introspection` (on only with `IS_LOCAL` or `DEPLOY_ENV=development`). A refused operation ends
-before any middleware or resolver, with `QueryTooDeepError`, `QueryTooLargeError` or
-`IntrospectionOffError` (400 over HTTP).
+before any middleware or resolver, with `QueryTooDeepError`, `QueryTooLargeError`,
+`QueryTooLongError` or `IntrospectionOffError` (400 over HTTP).
 
 **What it brings.**
 
@@ -408,8 +409,8 @@ class BikeResolver {
     return input;
   }
 
-  @GraphqlField() @GraphqlRequires('weightGrams') @Output('number')
-  dayRate(_input: unknown, ctx: HandlerContext): number { ... }
+  @GraphqlField() @GraphqlRequires('weightGrams') @Output('number') @NoInput()
+  dayRate(_input: undefined, ctx: HandlerContext): number { ... }
 }
 ```
 

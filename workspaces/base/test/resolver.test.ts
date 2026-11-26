@@ -167,6 +167,34 @@ describe('mistakes', () => {
     }
   });
 
+  test('[graphql-t218] the fix of a wrong name shows the decorator it was given on, with a plain string', () => {
+    const queryError = testTool.errorOf(() => {
+      @GraphqlResolver()
+      class QueryNameResolver {
+        @GraphqlQuery('order-list')
+        orders(): undefined {
+          return undefined;
+        }
+      }
+      return QueryNameResolver;
+    }) as DeveloperError | undefined;
+    assert.equal(queryError?.params['decorator'], 'GraphqlQuery');
+    assert.ok(String(queryError.params['fix']).includes("@GraphqlQuery('orders')"));
+    const fieldError = testTool.errorOf(() => {
+      @GraphqlResolver(Order)
+      class FieldNameResolver {
+        @GraphqlField('1st')
+        total(): number {
+          return 0;
+        }
+      }
+      return FieldNameResolver;
+    }) as DeveloperError | undefined;
+    assert.equal(fieldError?.params['decorator'], 'GraphqlField');
+    assert.ok(String(fieldError.params['fix']).includes("@GraphqlField('orders')"));
+    assert.ok(!String(fieldError.params['fix']).includes('{ name'));
+  });
+
   test('[graphql-t100] refuses a class without @GraphqlResolver', () => {
     class Plain {
       readonly name: string = 'plain';
@@ -223,6 +251,8 @@ describe('mistakes', () => {
       DeveloperError | undefined;
     assert.equal(error?.code, 'leyyo.graphql.name-repeated');
     assert.equal(error.params['name'], 'orders');
+    // The decorator takes a plain string: the fix shows it so.
+    assert.ok(String(error.params['fix']).includes("@GraphqlQuery('otherName')"));
   });
 
   test('[graphql-t104] refuses a resolver type that is not a class', () => {

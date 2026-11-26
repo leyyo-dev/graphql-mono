@@ -53,6 +53,51 @@ already do. Nest's GraphQL stays more mature and has the larger plugin ecosystem
 
 **graphql-u10**
 
+**graphql-d221** graphql-t99, graphql-t218 — A field name that is no GraphQL name (`order-list`, `1st`): Leyyo refuses it where the decorator is written, and its fix shows that decorator with a plain string (`@GraphqlQuery('orders')`)
+
+## Resolvers typed by plain interfaces (2026-11-27)
+
+**Situation.** The DTOs of a service live in its `{name}-types` package as plain interfaces, the
+shapes the Angular front end already sends. The REST routes take them without a class; the
+resolvers of the same service should too, instead of a DTO class written only for GraphQL.
+
+**In NestJS.** Code-first GraphQL needs a class for every type: `@ObjectType()` and
+`@InputType()` with `@Field(() => Int)` on each field. An interface leaves no trace at runtime,
+so it cannot be an argument or a result; the team keeps a class next to the interface, or writes
+the schema first.
+
+**What Leyyo offers.** A resolver method without `@Input` / `@Output` takes its arguments from the
+type of its first parameter and its result from its return type, as `leyyo gen` recorded them in
+`types.json` (`Promise<T>` and a stream of `T` as `T`), the way an HTTP route does. The record of
+a parent class serves a resolver that extends it; a written `@Input` or `@Output` still wins, and
+a recorded `void` is a field without arguments.
+
+```ts
+// in orders-types, shared with the front end
+export interface OrderFilter {
+  status: string;
+  limit?: number;
+}
+
+@GraphqlResolver()
+@Fqn(FQN.of('OrderResolver'))
+export class OrderResolver {
+  @GraphqlQuery()
+  orders(input: OrderFilter): Promise<OrderView[]> { ... }
+}
+```
+
+**What it brings.**
+
+- One interface is what the front end sends, what REST checks and what the GraphQL schema shows
+  (`orders(status: String!, limit: Float): [OrderView!]`).
+- The arguments are checked against the recorded shape like a DTO's fields.
+
+**Why it is shaped this way.** The schema reads the same `typeRecords.signatureOf` as the handler
+compiler, so the schema and the check of a call never disagree about a method's types.
+
+**graphql-u220** graphql-t216, graphql-t217
+
 ## Schema names that never move, generics included (2026-11-06, 2026-11-26)
 
 **Situation.** Two packages both have an `OrderDto`, and a service returns `Pair<CustomerDto>`
@@ -369,6 +414,8 @@ async *orderChanged(input: OrderWatchDto, ctx: HandlerContext): AsyncIterable<Or
 - `close()` closes the connections with 1001 within `closeTimeoutMs`, so the application drains.
 
 **graphql-u21**
+
+**graphql-e222** graphql-t219 — The query and the address of the upgrade request (`/graphql?client=web`) reach `CALL_REQUEST` of every operation of the connection; graphql-ws keeps the upgrade in a neutral form, never Node's `IncomingMessage`
 
 ## One schema per service, federation opt-in (2026-11-06, federation 2026-11-19)
 

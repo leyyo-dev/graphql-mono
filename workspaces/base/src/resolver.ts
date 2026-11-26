@@ -9,6 +9,7 @@ import {
   registry,
   stereotypes,
   toNode,
+  typeRecords,
   type AnyClass,
   type TypeInput,
   type TypeNode,
@@ -58,11 +59,27 @@ if (!stereotypes.has('resolver')) {
   });
 }
 
+/** The recorded types that stand for no value (`leyyo gen` writes a `void` return as it is). */
+const NO_VALUE: ReadonlySet<string> = new Set(['void', 'undefined']);
+
 /** A GraphQL name: `[_A-Za-z][_0-9A-Za-z]*`, never starting with `__` (reserved for introspection). */
 const NAME = /^(?!__)[_A-Za-z][_0-9A-Za-z]*$/;
 
-function checkName(name: string | undefined, decorator: string): void {
+/** The decorator of each kind of operation, as a developer writes it. */
+const DECORATORS: Readonly<Record<GraphqlOperationKind, string>> = {
+  query: 'GraphqlQuery',
+  mutation: 'GraphqlMutation',
+  subscription: 'GraphqlSubscription',
+  field: 'GraphqlField',
+};
+
+/**
+ * @throws {DeveloperError} `leyyo.graphql.invalid-name` when `name` is no GraphQL name; its fix
+ * names the decorator of `kind` in the form it takes, a plain string.
+ */
+function checkName(name: string | undefined, kind: GraphqlOperationKind): void {
   if (name !== undefined && !NAME.test(name)) {
+    const decorator = DECORATORS[kind];
     throw new DeveloperError(
       'leyyo.graphql.invalid-name',
       `@${decorator} needs a GraphQL name such as 'orders', not '${name}'`,
@@ -70,7 +87,7 @@ function checkName(name: string | undefined, decorator: string): void {
         decorator,
         name,
         hint: 'A GraphQL name is letters, digits and _, not starting with a digit or __ (reserved for introspection); the name becomes a field of the schema.',
-        fix: "Give a GraphQL name, e.g. @GraphqlQuery({ name: 'orders' }), or leave name out to use the method's name.",
+        fix: `Give a GraphQL name, e.g. @${decorator}('orders'), or leave the name out to use the method's name.`,
       },
     );
   }
@@ -109,7 +126,7 @@ const operationDef = builtin('leyyo.graphql.GraphqlOperation', () =>
     fqn: 'leyyo.graphql.GraphqlOperation',
     context: 'graphql',
     validate: (options) => {
-      checkName(options.name, 'GraphqlOperation');
+      checkName(options.name, options.kind);
     },
   }),
 );
@@ -283,9 +300,12 @@ export interface GraphqlEndpoint {
   readonly name: string;
   /** The type whose field it resolves (`kind: 'field'`); `undefined` for queries and mutations. */
   readonly parent: AnyClass | undefined;
-  /** The arguments (`@Input`), if any. */
+  /** The arguments (`@Input`, else the recorded type of its first parameter), if any. */
   readonly input: TypeNode | undefined;
-  /** The result (`@Output`), if given; for a batch field the list of its results. */
+  /**
+   * The result (`@Output`, else its recorded return type), if known; for a batch field the list
+   * of its results.
+   */
   readonly output: TypeNode | undefined;
   /** The type of the field in the schema: the result, for a batch field the item of the list. */
   readonly result: TypeNode | undefined;
@@ -306,7 +326,7 @@ function itemOf(node: TypeNode | undefined): TypeNode | undefined {
  * @throws {DeveloperError} `leyyo.graphql.not-resolver` when the class has no `@GraphqlResolver`,
  * `leyyo.graphql.field-without-type` for a
  * `@GraphqlField` in a resolver without a type, `leyyo.graphql.batch-output` for a batch field
- * whose `@Output` is not a list, and `leyyo.graphql.name-repeated` when two methods of a class
+ * whose output (`@Output` or the recorded return type) is not a list, and `leyyo.graphql.name-repeated` when two methods of a class
  * give the same field.
  */
 export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
@@ -320,10 +340,17 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
     });
   }
   const parent = host.options as AnyClass | undefined;
+  // Without @Input / @Output the type comes from the method's signature in types.json (leyyo gen),
+  // as for an HTTP route, so a plain interface types the arguments or the result. A recorded
+  // `void` is no type: no arguments, or an answer of the JSON scalar.
   const typeOf = (member: string, io: typeof Input | typeof Output): TypeNode | undefined => {
     const [entry] = registry.decoratorsOf(cls, { def: registry.get(io), member });
     const type = (entry?.options as { readonly type: TypeInput } | undefined)?.type;
-    return type === undefined ? undefined : toNode(type);
+    if (type !== undefined) {
+      return toNode(type);
+    }
+    const recorded = typeRecords.signatureOf(cls, member)?.[io === Input ? 'input' : 'output'];
+    return recorded === undefined || NO_VALUE.has(recorded) ? undefined : toNode(recorded);
   };
   const endpoints: GraphqlEndpoint[] = [];
   const seen = new Set<string>();
@@ -335,7 +362,7 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
     }
     const member = e.member;
     const { kind, name = member, isBatch = false } = e.options as GraphqlOperationOptions;
-    checkName(name, cls.name);
+    checkName(name, kind);
     if (kind === 'field' && parent === undefined) {
       throw new DeveloperError(
         'leyyo.graphql.field-without-type',
@@ -358,7 +385,7 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
           kind,
           name,
           hint: 'A type has one field per name; two methods giving the same name would leave it unclear which one resolves it.',
-          fix: `Rename one of the methods, or give it another field name: @Graphql${{ query: 'Query', mutation: 'Mutation', subscription: 'Subscription', field: 'Field' }[kind]}({ name: 'otherName' }).`,
+          fix: `Rename one of the methods, or give it another field name: @${DECORATORS[kind]}('otherName').`,
         },
       );
     }

@@ -73,6 +73,14 @@ class TickResolver {
 
   @GraphqlQuery()
   @Output('leyyo.core.PlainText')
+  @NoInput()
+  caller(_input: undefined, ctx: HandlerContext): string {
+    const { query, ip } = ctx.get(CALL_REQUEST);
+    return JSON.stringify([query, ip]);
+  }
+
+  @GraphqlQuery()
+  @Output('leyyo.core.PlainText')
   tenant(): string {
     return tickTenant.tenantId ?? 'none';
   }
@@ -290,6 +298,14 @@ describe('subscriptions over WebSocket', () => {
       },
       { timeout: 1000 },
     );
+    await client.dispose();
+  });
+
+  test('[graphql-t219] the query and the address of the upgrade request reach the caller request', async () => {
+    const client = clientOf({}, {}, `${url}?client=web&v=2`);
+    testMatch.same(await all(client.iterate({ query: '{ caller }' })), [
+      { data: { caller: JSON.stringify([{ client: 'web', v: '2' }, '127.0.0.1']) } },
+    ]);
     await client.dispose();
   });
 

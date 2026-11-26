@@ -99,12 +99,26 @@ export interface GraphqlWs {
   mount(runtime: GraphqlRuntime, options?: GraphqlWsOptions): GraphqlWsEndpoint;
 }
 
+/**
+ * The upgrade request a connection came with, in a form no runtime owns: Node's `IncomingMessage`
+ * is read into it once, where the connection is taken, and a fetch runtime's upgrade (a `Request`
+ * with a `WebSocketPair`) can fill it the same way (`docs/edge.md` E8 of leyyo/common-mono).
+ */
+interface UpgradeInput {
+  /** The target of the request: the path with its query, `/orders-api/graphql?v=2`. */
+  readonly url: string;
+  /** Header names in lower case; a repeated header joined with `, `. */
+  readonly headers: Readonly<Record<string, string>>;
+  /** The address of the connection, when the runtime knows it. */
+  readonly ip?: string;
+}
+
 /** What graphql-ws keeps of a connection (`ctx.extra`). */
 interface SocketExtra {
   /** The socket of the connection. */
   readonly socket: WebSocket;
   /** The upgrade request the connection came with. */
-  readonly request: IncomingMessage;
+  readonly request: UpgradeInput;
   /** Aborted when the connection closes: `GRAPHQL_SIGNAL` of its operations. */
   readonly signal: AbortSignal;
 }
@@ -227,7 +241,7 @@ class GraphqlWsImpl implements GraphqlWs {
         socket.on('error', () => {
           socket.destroy();
         });
-        if (!this._isOriginAllowed(request, origins)) {
+        if (!originCheck.isAllowed(request.headers.origin, request.headers.host, origins)) {
           socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
           return;
         }
@@ -327,7 +341,7 @@ class GraphqlWsImpl implements GraphqlWs {
             });
           },
         },
-        { socket, request, signal: connection.signal },
+        { socket, request: this._upgradeOf(request), signal: connection.signal },
       );
       socket.once('close', (code, reason) => {
         clearTimeout(pongWait);
@@ -379,15 +393,19 @@ class GraphqlWsImpl implements GraphqlWs {
     return (Buffer.isBuffer(data) ? data : Buffer.from(data)).toString('utf8');
   }
 
-  /**
-   * Whether a browser may connect: its `Origin` is one of `origins`, or without a list the origin
-   * of the upgrade itself (its `Host`). A client without `Origin` (not a browser) may.
-   */
-  private _isOriginAllowed(
-    request: IncomingMessage,
-    origins: ReadonlySet<string> | undefined,
-  ): boolean {
-    return originCheck.isAllowed(request.headers.origin, request.headers.host, origins);
+  /** Reads Node's upgrade request into the neutral input of the connection. */
+  private _upgradeOf(request: IncomingMessage): UpgradeInput {
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(request.headers)) {
+      if (value !== undefined) {
+        headers[name] = typeof value === 'string' ? value : value.join(', ');
+      }
+    }
+    return {
+      url: request.url ?? '/',
+      headers,
+      ...(request.socket.remoteAddress === undefined ? {} : { ip: request.socket.remoteAddress }),
+    };
   }
 
   /**
@@ -396,27 +414,22 @@ class GraphqlWsImpl implements GraphqlWs {
    * does not have.
    */
   private _callRequestOf(
-    request: IncomingMessage,
+    request: UpgradeInput,
     params: Readonly<Record<string, unknown>> | undefined,
     credentials: readonly string[],
   ): CallRequest {
-    const headers: Record<string, string> = {};
-    for (const [name, value] of Object.entries(request.headers)) {
-      if (value !== undefined) {
-        headers[name] = typeof value === 'string' ? value : value.join(', ');
-      }
-    }
+    const headers: Record<string, string> = { ...request.headers };
     for (const [given, value] of Object.entries(params ?? {})) {
       const name = given.toLowerCase();
       if (typeof value === 'string' && credentials.includes(name) && !(name in headers)) {
         headers[name] = value;
       }
     }
-    const url = new URL(request.url ?? '/', 'http://localhost');
+    const url = new URL(request.url, 'http://localhost');
     return {
       headers,
       query: Object.fromEntries(url.searchParams),
-      ...(request.socket.remoteAddress === undefined ? {} : { ip: request.socket.remoteAddress }),
+      ...(request.ip === undefined ? {} : { ip: request.ip }),
     };
   }
 

@@ -81,6 +81,14 @@ class TickResolver {
 
   @GraphqlQuery()
   @Output('leyyo.core.PlainText')
+  @NoInput()
+  peer(_input: undefined, ctx: HandlerContext): string {
+    const { ip, peer } = ctx.get(CALL_REQUEST);
+    return JSON.stringify([ip, peer]);
+  }
+
+  @GraphqlQuery()
+  @Output('leyyo.core.PlainText')
   tenant(): string {
     return tickTenant.tenantId ?? 'none';
   }
@@ -305,6 +313,17 @@ describe('subscriptions over WebSocket', () => {
     const client = clientOf({}, {}, `${url}?client=web&v=2`);
     testMatch.same(await all(client.iterate({ query: '{ caller }' })), [
       { data: { caller: JSON.stringify([{ client: 'web', v: '2' }, '127.0.0.1']) } },
+    ]);
+    await client.dispose();
+  });
+
+  test("[graphql-t224] the peer is the upgrade's socket address; a client's X-Forwarded-For never changes it", async () => {
+    const client = clientOf(
+      { 'X-Forwarded-For': '203.0.113.7' },
+      { 'x-forwarded-for': '203.0.113.7', 'x-real-ip': '203.0.113.7' },
+    );
+    testMatch.same(await all(client.iterate({ query: '{ peer }' })), [
+      { data: { peer: JSON.stringify(['127.0.0.1', '127.0.0.1']) } },
     ]);
     await client.dispose();
   });

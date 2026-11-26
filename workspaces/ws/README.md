@@ -65,7 +65,8 @@ drains.
   server is logged by the leyyo logger (never `console`), and the client's close reason is only
   `Internal server error`, whatever `NODE_ENV` says.
 - The caller's request of every operation (`CALL_REQUEST` of `@leyyo/core`) is the upgrade
-  request: its headers, the query of its URL and the address of the connection (`ip`), read once
+  request: its headers, the query of its URL and the address of the connection (`ip`, and `peer`,
+  which a client's `X-Forwarded-For` never changes and `@leyyo/caller-ip` reads), read once
   when the connection opens into a form no runtime owns (not Node's `IncomingMessage`), so an
   edge runtime's upgrade can fill it the same way. The client's `connection_init` payload adds only the headers of `credentialHeaders`
   (`['authorization']` by default) that the upgrade request lacks, as text: a client sends its

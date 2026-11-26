@@ -109,8 +109,14 @@ interface UpgradeInput {
   readonly url: string;
   /** Header names in lower case; a repeated header joined with `, `. */
   readonly headers: Readonly<Record<string, string>>;
-  /** The address of the connection, when the runtime knows it. */
+  /** The address of the connection, when the runtime knows it; for logs only. */
   readonly ip?: string;
+  /**
+   * The address of the connection that no header can change (`CallRequest.peer` of
+   * `@leyyo/core`): the socket's `remoteAddress` on Node, the address the platform's front end saw
+   * on a fetch runtime. What the rate limit, the address lists and the trusted gateways read.
+   */
+  readonly peer?: string;
 }
 
 /** What graphql-ws keeps of a connection (`ctx.extra`). */
@@ -404,7 +410,10 @@ class GraphqlWsImpl implements GraphqlWs {
     return {
       url: request.url ?? '/',
       headers,
-      ...(request.socket.remoteAddress === undefined ? {} : { ip: request.socket.remoteAddress }),
+      // The socket's address, never a header's (`X-Forwarded-For` is the client's to choose).
+      ...(request.socket.remoteAddress === undefined
+        ? {}
+        : { ip: request.socket.remoteAddress, peer: request.socket.remoteAddress }),
     };
   }
 
@@ -430,6 +439,7 @@ class GraphqlWsImpl implements GraphqlWs {
       headers,
       query: Object.fromEntries(url.searchParams),
       ...(request.ip === undefined ? {} : { ip: request.ip }),
+      ...(request.peer === undefined ? {} : { peer: request.peer }),
     };
   }
 

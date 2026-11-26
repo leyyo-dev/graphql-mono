@@ -175,7 +175,7 @@ const SAFE_INTEGER = 'leyyo.core.Integer';
 const JSON_TYPES = new Set(['unknown', 'any', 'object', 'Map', 'Record']);
 const COLLECTIONS = new Set(['Array', 'List', 'Set']);
 
-/** Names a schema always has; a type with one of them gets a numbered name. */
+/** Names a schema always has, claimed first; a type with one of them is refused (`leyyo.core.contract.name-clash`). */
 const RESERVED = ['Query', 'Mutation', 'Subscription', 'String', 'Int', 'Float', 'Boolean', 'ID'];
 
 /**

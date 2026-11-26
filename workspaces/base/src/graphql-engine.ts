@@ -1,26 +1,27 @@
 import {
+  type AnyClass,
   asl,
-  callHandler,
   BaseError,
+  callHandler,
   callRunner,
   CommonConfig,
   compileHandler,
   config,
+  type Container,
+  deployment,
   DeveloperError,
   durationLimits,
   fieldGuard,
   HandlerContext,
+  type HandlerPlan,
   logger,
   pipeline as globalPipeline,
   PipelineSettings,
   registry,
   toErrorResult,
-  tracing,
-  type AnyClass,
-  type Container,
-  type HandlerPlan,
   type Token,
   type TraceSpan,
+  tracing,
 } from '@leyyo/core';
 import {
   experimentalExecuteIncrementally,
@@ -683,9 +684,10 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
    */
   private _checkLimits(document: DocumentNode, operation: OperationDefinitionNode): void {
     const { maxDepth, maxFields, introspection } = config.get(GraphqlConfig);
-    const common = config.get(CommonConfig);
+    // A stated development environment only: an unstated one is production (deployment of core).
     const isIntrospectionOn =
-      introspection ?? (common.isLocal || common.deployEnv === 'development');
+      introspection ??
+      (config.get(CommonConfig).isLocal || deployment.environment === 'development');
     const fragments = new Map(
       document.definitions.flatMap((d) =>
         d.kind === 'FragmentDefinition' ? [[d.name.value, d.selectionSet] as const] : [],

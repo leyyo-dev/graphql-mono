@@ -568,9 +568,14 @@ describe('limits', () => {
     );
   });
 
-  test('[graphql-t51] answers introspection outside production and refuses it in production', async () => {
+  test('[graphql-t51] answers introspection in a stated development, refuses it in production and when no environment is stated', async () => {
     const query = '{ __schema { queryType { name } } __typename }';
     load({ GRAPHQL_MAX_DEPTH: '1' });
+    // No DEPLOY_ENV: the security checks act as in production.
+    testMatch.like((await runtime().execute({ query })).errors?.[0]?.extensions, {
+      name: 'leyyo.graphql.IntrospectionOffError',
+    });
+    load({ GRAPHQL_MAX_DEPTH: '1', DEPLOY_ENV: 'development' });
     testMatch.same((await runtime().execute({ query })).data, {
       __schema: { queryType: { name: 'Query' } },
       __typename: 'Query',
@@ -625,7 +630,7 @@ describe('limits', () => {
   });
 
   test('[graphql-t55] counts the fields below __schema and __type against GRAPHQL_MAX_FIELDS', async () => {
-    load({ GRAPHQL_MAX_FIELDS: '2' });
+    load({ GRAPHQL_MAX_FIELDS: '2', DEPLOY_ENV: 'development' });
     const result = await runtime().execute({
       query: '{ __schema { queryType { name kind } } }',
     });

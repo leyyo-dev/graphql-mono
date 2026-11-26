@@ -1,8 +1,8 @@
 import { ErrorDef, MethodNotAllowedError } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /** A mutation sent with `GET`; GraphQL over HTTP takes mutations only with `POST`. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'A mutation is sent with POST',
-  fqn: 'leyyo.graphql.MutationOverGetError',
 })
 export class MutationOverGetError extends MethodNotAllowedError {}

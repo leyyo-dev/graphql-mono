@@ -1,8 +1,8 @@
 import { BadRequestError, ErrorDef } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /** A GraphQL enum name that is not the name of any value of its literal or enum. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: '{{name}} is not a value of the enum',
-  fqn: 'leyyo.graphql.UnknownEnumNameError',
 })
 export class UnknownEnumNameError extends BadRequestError {}

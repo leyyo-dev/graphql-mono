@@ -1,8 +1,8 @@
 import { BadRequestError, ErrorDef } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /** An operation asks for more fields than `GRAPHQL_MAX_FIELDS`. */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'The operation asks for {{fields}} fields; at most {{maxFields}} are allowed',
-  fqn: 'leyyo.graphql.QueryTooLargeError',
 })
 export class QueryTooLargeError extends BadRequestError {}

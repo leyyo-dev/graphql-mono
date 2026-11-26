@@ -143,6 +143,10 @@ class PrefixDto {
 setFqn(PrefixDto, 'engine_test.PrefixDto');
 
 let batchRuns = 0;
+/** What reading an undeclared field of a parent threw. */
+const parentMistakes: unknown[] = [];
+/** The parents of `ownerLabel` as JSON. */
+const parentJson: string[] = [];
 
 /** A 4xx error whose answer cannot be made: its public form throws. */
 class UnanswerableError extends NotFoundError {
@@ -156,7 +160,37 @@ class ProjectResolver {
   @GraphqlQuery()
   @Output('engine_test.ProjectDto[]')
   projects(): ProjectDto[] {
-    return [{ id: 1 }, { id: 2 }, { id: 3 }];
+    // `ownerId` is no field of ProjectDto: the output pipeline drops it.
+    return [1, 2, 3].map((id) => ({ id, ownerId: id * 10 }));
+  }
+
+  @GraphqlField({ isBatch: true })
+  @Output('string[]')
+  @NoInput()
+  ownerCode(_input: undefined, ctx: HandlerContext): string[] {
+    const parents = (graphqlEngine.parentsOf(ctx) ?? []) as { id: number; ownerId: number }[];
+    return parents.map((p) => {
+      try {
+        return `${String(p.id)}-${String(p.ownerId)}`;
+      } catch (e) {
+        parentMistakes.push(e);
+        throw e;
+      }
+    });
+  }
+
+  @GraphqlField()
+  @Output('string')
+  @NoInput()
+  ownerLabel(_input: undefined, ctx: HandlerContext): string {
+    const parent = graphqlEngine.parentOf(ctx) as { id: number; ownerId: number };
+    parentJson.push(JSON.stringify(parent));
+    try {
+      return String(parent.ownerId);
+    } catch (e) {
+      parentMistakes.push(e);
+      throw e;
+    }
   }
 
   @GraphqlField({ isBatch: true })
@@ -505,6 +539,40 @@ describe('operations', () => {
     assert.equal(result.errors?.length, 3);
     testMatch.like(result.errors[0]?.extensions, { name: 'InternalError', status: 500 });
   });
+  test('[graphql-t212] a batch field reading a field its parent DTO lacks fails once, with the DTO and the field named', async () => {
+    parentMistakes.length = 0;
+    const result = await runtime().execute({ query: '{ projects { id ownerCode } }' });
+    testMatch.same(result.data, {
+      projects: [1, 2, 3].map((id) => ({ id, ownerCode: null })),
+    });
+    assert.equal(result.errors?.length, 3);
+    testMatch.like(result.errors[0]?.extensions, { name: 'InternalError', status: 500 });
+    assert.equal(parentMistakes.length, 1);
+    testMatch.like(parentMistakes[0], {
+      code: 'leyyo.graphql.parent-field-unknown',
+      message:
+        'ProjectResolver.ownerCode reads ownerId of its parent, but ProjectDto does not declare it',
+      params: { parent: 'ProjectDto', field: 'ownerId', fields: ['id'] },
+    });
+  });
+
+  test('[graphql-t213] a field resolver reading a field its parent DTO lacks gets the same error; declared fields and probes read as usual', async () => {
+    parentMistakes.length = 0;
+    parentJson.length = 0;
+    const result = await runtime().execute({ query: '{ projects { id ownerLabel owner } }' });
+    testMatch.same(
+      (result.data?.['projects'] as { owner: string }[]).map((p) => p.owner),
+      ['owner 1', 'owner 2', 'owner 3'],
+    );
+    assert.equal(parentMistakes.length, 3);
+    testMatch.like(parentMistakes[0], {
+      code: 'leyyo.graphql.parent-field-unknown',
+      params: { target: 'ProjectResolver.ownerLabel', parent: 'ProjectDto', field: 'ownerId' },
+    });
+    // JSON.stringify asks for toJSON, which is no field either.
+    testMatch.same(parentJson, ['{"id":1}', '{"id":2}', '{"id":3}']);
+  });
+
   test('[graphql-t46] runs a paged list with the default paging of its input', async () => {
     const result = await runtime().execute({
       query:

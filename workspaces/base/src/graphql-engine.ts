@@ -47,6 +47,7 @@ import {
   type SelectionSetNode,
 } from 'graphql';
 import { graphqlCall } from './graphql-call.ctx.ts';
+import { parentView } from './parent-view.ts';
 import { graphqlErrors } from './graphql-errors.ts';
 import { GRAPHQL_SIGNAL } from './graphql-signal.ts';
 import { GraphqlConfig } from './config/graphql.config.ts';
@@ -379,8 +380,8 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
             : endpoint.kind === 'subscription'
               ? this._subscriber(plan)
               : endpoint.isBatch
-                ? this._batchResolver(plan)
-                : this._resolver(plan);
+                ? this._batchResolver(plan, endpoint.parent)
+                : this._resolver(plan, endpoint.parent);
         const fn =
           endpoint.parent !== undefined && fieldGuard.mayHide(endpoint.parent, endpoint.name)
             ? this._guarded(endpoint.parent, endpoint.name, own)
@@ -839,7 +840,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
    * The resolve function of a resolver method: its plan, in a fork of the operation's context
    * (`ctx.9.5`) that writes its field, with the parent object for fields.
    */
-  private _resolver(plan: HandlerPlan): GraphQLFieldResolver<unknown, unknown> {
+  private _resolver(plan: HandlerPlan, parent?: AnyClass): GraphQLFieldResolver<unknown, unknown> {
     return (source, args, context, info) =>
       asl.fork(CONTEXT, async () => {
         const field = this._fieldOf(info);
@@ -849,7 +850,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           for (const [key, value] of (context as OperationState).locals) {
             ctx.setLocal(key, value);
           }
-          this._parents.one.set(ctx, source);
+          this._parents.one.set(ctx, parentView.of(parent, plan, source));
         });
         if (!result.ok) {
           throw graphqlErrors.of(result);
@@ -881,7 +882,10 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
    * The resolve function of a batch field: the calls of one pass with the same arguments wait,
    * then the plan runs once with all their parents and each call gets its item of the result.
    */
-  private _batchResolver(plan: HandlerPlan): GraphQLFieldResolver<unknown, unknown> {
+  private _batchResolver(
+    plan: HandlerPlan,
+    parent?: AnyClass,
+  ): GraphQLFieldResolver<unknown, unknown> {
     return (source, args, context, info) => {
       const { batches, locals } = context as OperationState;
       const key = JSON.stringify(args);
@@ -907,7 +911,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       }
       const waiting = batch;
       return new Promise((resolve, reject) => {
-        waiting.parents.push(source);
+        waiting.parents.push(parentView.of(parent, plan, source));
         waiting.waiters.push({ resolve, reject });
       });
     };

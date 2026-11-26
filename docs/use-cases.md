@@ -145,8 +145,13 @@ export class OrderFieldsResolver {
   its hint, never a silently shifted answer.
 - The entity resolvers of leyyo/entity-mono use it for every relation (`customerRecord`, one
   `getMany` per operation).
+- The parents are what the parent's resolver sent through its DTO, so `customerId` is a field of
+  `OrderDto`. Reading one the DTO lacks is one developer error naming both
+  (`leyyo.graphql.parent-field-unknown`, 2026-11-26), not fifty `undefined` customers.
 
 **graphql-u13**
+
+**graphql-d215** graphql-t212, graphql-t213 — A batch field reads a parent field its DTO does not declare: Leyyo fails once with the DTO and the field named; a DataLoader keyed by an undefined id quietly loads nothing
 
 ## Hidden fields answer `null` (2026-11-06, field resolvers 2026-11-14)
 
@@ -167,6 +172,8 @@ who may not see it (a batch field leaves that parent out of the batch).
 - A caller cannot tell a hidden field from an empty one, so the schema leaks nothing.
 - The same view and field rules as REST, with no second authorization model.
 - A resolver can never hand out what the output pipeline hides.
+- Under a fully `@Public` operation too (2026-11-26): it needs no token, but the staff who sends
+  one reads `internalNote` (`ReadCaller` of `@leyyo/security` reads the caller there).
 
 **Why it is shaped this way.** Not a type per view: a view picked at run time would have fields
 its type lacks, and two types of one DTO share no fragments or field resolvers.

@@ -157,6 +157,14 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 - A batch that fails fails each of its calls with the same error. A result list of another
   length is a developer error (`leyyo.graphql.batch-length`, logged), so each call gets
   `InternalError`.
+- The parents are what the parent's resolver sent through its `@Output` DTO, as for `parentOf`,
+  not the records it returned (graphql-211, 2026-11-26): the DTO is the contract of the type, the
+  output pipeline has already left out what the caller may not see, and mapping each sent object
+  back to its record would need a second copy of every answer. A field the DTO does not declare is
+  therefore never on a parent; reading one throws `leyyo.graphql.parent-field-unknown` with the
+  resolver, the DTO and the field (`parentView`, a `Proxy` over each parent; `then`, `toJSON` and a
+  few other probes of generic code pass). One developer error instead of one "got undefined" per
+  parent from the output cast. A parent of a resolver without a DTO is given as it is.
 
 ### Execution (2026-11-06)
 
@@ -183,6 +191,9 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   below them, in every fragment of the document. A field without a resolver of its own (a
   property of the parent, introspection fields `__*`) decides nothing. One private resolver,
   e.g. `{ shop { ownerEmail } }` with a public `shop` and a private `ownerEmail`, and it runs.
+  The app's other middleware still runs, `ReadCaller` of `@leyyo/security` among it: a public
+  operation that carries credentials still reads its caller, so the field rules (`@CanView`) see
+  its roles (graphql-210, 2026-11-26; `docs/design.md` of leyyo/security-mono).
 - A field resolver reads its parent with `graphqlEngine.parentOf(ctx)`: what the parent's
   resolver sent, as plain data. It is kept per call (a `WeakMap` of the handler context), never in
   the shared context, so sibling fields running at once never see each other's parent.

@@ -238,7 +238,8 @@ const nameDef = builtin('leyyo.graphql.GraphqlName', () =>
  * Gives the GraphQL type of a DTO class its name as it is, instead of the short name of its FQN
  * (and `Input` for an input): `@GraphqlName('OrderFilter') class OrderFilterDto` is
  * `input OrderFilter`. For a schema that must keep the names it has (code made from an SDL,
- * `leyyo generate graphql --from`). A name taken by another type still gets a number.
+ * `leyyo generate graphql --from`). A name taken by another type is the developer error
+ * `leyyo.core.contract.name-clash`.
  * @throws {DeveloperError} `leyyo.graphql.invalid-name` for a name GraphQL does not take.
  */
 export const GraphqlName = nameDef.factory((name: string) => nameDef.decorate(name));

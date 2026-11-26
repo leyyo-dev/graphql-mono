@@ -168,6 +168,17 @@ class WrongKeyResolver {
   }
 }
 
+// A query of its own type only, so a schema of another subgraph's references can be built alone
+// (two subgraphs' Bike types in one schema would clash by name).
+@GraphqlResolver()
+class PingResolver {
+  @GraphqlQuery()
+  @Output('string')
+  ping(): string {
+    return 'pong';
+  }
+}
+
 function runtime(...resolvers: (abstract new () => unknown)[]): GraphqlRuntime {
   const settings = new PipelineSettings();
   settings.use(identifyDef);
@@ -232,7 +243,7 @@ describe('the subgraph SDL', () => {
       'leyyo.graphql.federation.reference-without-type',
     );
     assert.equal(
-      testTool.codeOf(() => graphqlFederation.sdl([RentalBikeResolver, WrongKeyResolver])),
+      testTool.codeOf(() => graphqlFederation.sdl([PingResolver, WrongKeyResolver])),
       'leyyo.graphql.federation.unknown-key-field',
     );
     assert.equal(

@@ -5,22 +5,26 @@ middleware (enrichers, checks, interceptors, security) in the `graphql` context.
 
 ## Decisions
 
-### Schema names (2026-11-06)
+### Schema names (2026-11-06, clashes decided again 2026-11-26)
 
-GraphQL names have no dots, so every type of the schema gets a short name. A name never fails
-the build: the FQNs stay the identity, and a short name already taken by another type gets a
-number of at least three digits from a counter that starts at `001` and goes up with every clash
-of the schema (`Order`, then `Order001`; a later clash `Customer002`), in the order the builder
-meets the types. This holds for every rule below.
+GraphQL names have no dots, so every type of the schema gets a short name, named through
+`contractNames` of `@leyyo/core` (a class by its FQN, a class the framework makes by the name
+derived from its source, a class without an FQN by its class name with the warning
+`leyyo.core.fqn.missing`). A name is never numbered: a short name already taken by another type
+(another class, an enum, a union, a root or a built-in scalar) is the developer error
+`leyyo.core.contract.name-clash`, naming both; `@GraphqlName` gives one of them another name.
+Until 2026-11-26 the second type got a number from a counter (`Order001`), which changed with the
+order the builder met the types and hid the clash.
 
 1. A DTO class: the last segment of its FQN (its class name without one), without a trailing
    `Dto`: `shop.order.OrderDto` → `Order`.
 2. A DTO used as input (arguments) is a GraphQL input type of its own: the name and `Input`:
    `OrderInput`.
 3. A generic class: the names of its arguments, then its own: `Pair<CustomerDto>` →
-   `CustomerPair`, `HttpList<OrderDto>` → `OrderHttpList`. When an argument has no name (a union,
-   a tuple, a literal, an inline type), the type is `Generics001`, `Generics002`, ... (a counter of
-   its own)
+   `CustomerPair`, `HttpList<OrderDto>` → `OrderHttpList`. An argument without a name of its own
+   is named from its parts: a list `CustomerListPage`, a union `StringOrBooleanPage`, an
+   intersection with `And`, a tuple with `Tuple`, a literal by its value (`SedanPage`). Until
+   2026-11-26 it was `Generics001` (a counter).
 4. A literal or enum: the last segment of its FQN: `leyyo.scheduler.RunStatus` → `RunStatus`;
    its values through `graphqlEnum`.
 5. Views (decided again 2026-11-06, replacing `OrderAdmin`): one type per DTO with every field.
@@ -44,8 +48,10 @@ meets the types. This holds for every rule below.
    `Float`. A format that names its own scalar gets it, with `@specifiedBy(url:)`
    (`leyyo.core.Email` → `scalar Email`). An integer (a `number` whose JSON Schema says
    `integer`) is `Int` only when its limits (`minimum`, `maximum` of the type or the field's
-   rules) fit GraphQL's 32 bits; `Float` within 2^53 (also `leyyo.core.Integer` without limits,
-   a safe integer); `Long` when its limits are larger or unknown. GraphQL's `Int` is 32-bit, so
+   rules) fit GraphQL's 32 bits; `Float` within 2^53 and for every safe integer, whether its type
+   (`leyyo.core.Integer`) or its rule (`@Integer({ min: 18 })` on a `number`) makes it one (one
+   rule for both, graphql-203, 2026-11-26: an age is no `Long`); `Long` when its limits are
+   larger, or unknown on an integer no rule keeps safe. GraphQL's `Int` is 32-bit, so
    an amount or a counter above 2,147,483,647 failed in the answer before. A validator named as
    a type without a primitive is the core's `DeveloperError` (`leyyo.core.format.no-primitive`).
    An id of text or integer (`PlainText | Integer`, as `EntityId` is sent) is `ID`. Back from an

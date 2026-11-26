@@ -1,5 +1,6 @@
 import {
   classOfNode,
+  contractNames,
   DeveloperError,
   fieldGuard,
   fieldsOf,
@@ -7,7 +8,6 @@ import {
   formatOf,
   formatType,
   genericsOf,
-  getFqn,
   resolveType,
   substituteType,
   toNode,
@@ -15,6 +15,8 @@ import {
   variants,
   type VariantDiscriminator,
   type AnyClass,
+  type ContractNameScope,
+  type ContractOwner,
   type FieldSpec,
   type FormatPrimitive,
   type FormatScalar,
@@ -74,9 +76,10 @@ export interface SchemaBuilder {
    * The schema of the resolvers: `Query`, `Mutation` and `Subscription` from their
    * `@GraphqlQuery`, `@GraphqlMutation` and `@GraphqlSubscription` methods, the types of their `@Input` and `@Output` DTOs, and the fields of
    * `@GraphqlField` on the types of their resolvers. Names follow `docs/design.md` ("Schema
-   * names"): a clash never fails, it gets a numbered name (`Order001`).
+   * names"), through `contractNames` of `@leyyo/core`; a name is never numbered.
    * @throws {DeveloperError} `leyyo.graphql.no-query` when no resolver has a `@GraphqlQuery`
-   * (GraphQL needs one), and the errors of `resolversOf`.
+   * (GraphQL needs one), `leyyo.core.contract.name-clash` when two types get one name, and the
+   * errors of `resolversOf`.
    */
   build(resolvers: readonly AnyClass[], options?: SchemaBuildOptions): GraphQLSchema;
 }
@@ -163,7 +166,10 @@ const JSON_SCHEMA_SCALARS: Readonly<Record<string, GraphQLScalarType>> = {
 const INT_MIN = -(2 ** 31);
 const INT_MAX = 2 ** 31 - 1;
 
-/** The format of a safe integer (`Number.isSafeInteger`): its values fit a `Float` exactly. */
+/**
+ * The format and the rule of a safe integer (`Number.isSafeInteger`): its values fit a `Float`
+ * exactly, as a field typed `leyyo.core.Integer` or one with `@Integer(...)` has them.
+ */
 const SAFE_INTEGER = 'leyyo.core.Integer';
 
 const JSON_TYPES = new Set(['unknown', 'any', 'object', 'Map', 'Record']);
@@ -172,7 +178,12 @@ const COLLECTIONS = new Set(['Array', 'List', 'Set']);
 /** Names a schema always has; a type with one of them gets a numbered name. */
 const RESERVED = ['Query', 'Mutation', 'Subscription', 'String', 'Int', 'Float', 'Boolean', 'ID'];
 
-/** The integer scalar of a field by its limits (`docs/design.md`, "Schema names" 8). */
+/**
+ * The integer scalar of a field by its limits (`docs/design.md`, "Schema names" 8), one rule for
+ * every integer: `Int` when both limits fit 32 bits; `Float` for a safe integer (its type or its
+ * `@Integer` rule says so) or limits within 2^53; `Long` for limits beyond 2^53, or unknown ones
+ * of an integer no rule keeps safe.
+ */
 function integerScalarOf(json: JsonSchema | undefined, isSafe: boolean): GraphQLScalarType {
   const bound = (a: unknown, b: unknown): number | undefined =>
     typeof a === 'number' ? a : typeof b === 'number' ? b : undefined;
@@ -203,12 +214,8 @@ const isUndefined = (node: TypeNode): boolean => node.kind === 'ref' && node.nam
 /** The state of one build: the types made so far, the names taken and the counters. */
 class SchemaBuild {
   private readonly _types = new Map<string, GraphQLNamedType>();
-  private readonly _names = new Set<string>([
-    ...RESERVED,
-    DATE_TIME.name,
-    JSON_SCALAR.name,
-    LONG.name,
-  ]);
+  /** The names of the schema: one type per name, the roots and built-in scalars taken first. */
+  private readonly _names: ContractNameScope = contractNames.scope('GraphQL schema');
   /** The scalars formats name for themselves (`Email`), by name. */
   private readonly _formatScalars = new Map<string, GraphQLScalarType>();
   private readonly _fields = new Map<AnyClass, GraphqlEndpoint[]>();
@@ -224,13 +231,15 @@ class SchemaBuild {
     AnyClass,
     { readonly cls: AnyClass; readonly name: string }[]
   >();
-  private _clashes = 0;
-  private _generics = 0;
 
   constructor(
     private readonly _resolvers: readonly AnyClass[],
     private readonly _options: SchemaBuildOptions,
-  ) {}
+  ) {
+    for (const name of [...RESERVED, DATE_TIME.name, JSON_SCALAR.name, LONG.name]) {
+      this._names.claim(name, { key: `scalar:${name}`, label: `the built-in type ${name}` });
+    }
+  }
 
   schema(): GraphQLSchema {
     const endpoints = this._resolvers.flatMap((cls) => resolversOf(cls));
@@ -344,7 +353,7 @@ class SchemaBuild {
     node: TypeNode,
   ): GraphQLInputFieldConfig {
     const json = this._jsonOf(cls, owner, 'input', spec.name);
-    const type = this._wireType(this._type(node, 'input'), json, node) as GraphQLInputType;
+    const type = this._wireType(this._type(node, 'input'), json, node, spec) as GraphQLInputType;
     const docs = this._docs(json, docOf(cls, spec.name).deprecated, {
       base: this._json.input.of(node),
     });
@@ -489,7 +498,12 @@ class SchemaBuild {
    * stays as it is. An integer field takes the integer scalar of the limits its rules give
    * (`@Max(100)`, `Integer<{ max: 100 }>`).
    */
-  private _wireType(type: GraphQLType, json: JsonSchema | undefined, node: TypeNode): GraphQLType {
+  private _wireType(
+    type: GraphQLType,
+    json: JsonSchema | undefined,
+    node: TypeNode,
+    spec: FieldSpec,
+  ): GraphQLType {
     const wire = json?.['type'];
     const isNonNull = type instanceof GraphQLNonNull;
     const named = isNonNull ? (type.ofType as GraphQLType) : type;
@@ -497,7 +511,11 @@ class SchemaBuild {
     let scalar: GraphQLScalarType | undefined;
     if (wire === 'integer' && (kind === 'integer' || kind === 'number')) {
       const present = presentOf(node);
-      scalar = integerScalarOf(json, present.kind === 'ref' && present.name === SAFE_INTEGER);
+      // `@Integer({ min: 18 })` on a `number` keeps it safe as the type `leyyo.core.Integer` does.
+      const isSafe =
+        (present.kind === 'ref' && present.name === SAFE_INTEGER) ||
+        spec.validators.some((v) => v.scope === 'self' && v.spec.fqn === SAFE_INTEGER);
+      scalar = integerScalarOf(json, isSafe);
     } else if (
       typeof wire === 'string' &&
       kind !== wire &&
@@ -622,6 +640,7 @@ class SchemaBuild {
     const type = new GraphQLUnionType({
       name: this._name(
         graphqlUnions.nameOf(members.map((m) => m.cls)) ?? types.map((t) => t.name).join('Or'),
+        { key, label: `the union ${types.map((t) => t.name).join(' | ')}` },
       ),
       types,
       resolveType: typeOf,
@@ -725,7 +744,7 @@ class SchemaBuild {
     if (known?.extensions['format'] === fqn) {
       return known;
     }
-    if (known !== undefined || this._names.has(name)) {
+    if (known !== undefined || this._names.isTaken(name)) {
       throw new DeveloperError(
         'leyyo.graphql.scalar-name-taken',
         `The scalar ${name} of ${fqn} has the name of another type of the schema`,
@@ -737,7 +756,7 @@ class SchemaBuild {
         },
       );
     }
-    this._names.add(name);
+    this._names.claim(name, { key: `format:${fqn}`, label: `the scalar of ${fqn}` });
     const scalar = new GraphQLScalarType({
       name,
       description: description ?? null,
@@ -793,7 +812,7 @@ class SchemaBuild {
     // One call for the whole list, so two values of one name are refused (name-clash).
     const names = graphqlEnum.from(...values.map((value) => String(value)));
     const type = new GraphQLEnumType({
-      name: this._name(this._short(fqn)),
+      name: this._name(this._short(fqn), { key, label: fqn }),
       values: Object.fromEntries(values.map((value, index) => [names[index] ?? '', { value }])),
     });
     this._types.set(key, type);
@@ -805,7 +824,7 @@ class SchemaBuild {
     node: TypeNode & { readonly kind: 'ref' },
     direction: Direction,
   ): GraphQLObjectType | GraphQLInterfaceType | GraphQLInputObjectType {
-    const key = `${direction}:${formatType(node)}`;
+    const key = `${direction}:${contractNames.keyOf(node)}`;
     const known = this._types.get(key);
     if (known !== undefined) {
       return known as GraphQLObjectType | GraphQLInterfaceType | GraphQLInputObjectType;
@@ -813,8 +832,11 @@ class SchemaBuild {
     // A name given with `@GraphqlName` is taken as it is, in both directions; a generic type is
     // always named after its arguments.
     const own = node.args.length === 0 ? graphqlNameOf(cls) : undefined;
-    const base = own ?? this._className(cls, node);
-    const name = this._name(own ?? (direction === 'input' ? `${base}Input` : base));
+    const base = own ?? this._className(node);
+    const name = this._name(own ?? (direction === 'input' ? `${base}Input` : base), {
+      key,
+      label: `${contractNames.labelOf(node)}${direction === 'input' ? ' as an input' : ''}`,
+    });
     const common = {
       name,
       ...this._typeDescription(cls),
@@ -877,7 +899,7 @@ class SchemaBuild {
           .filter(({ spec }) => !spec.exclude)
           .map(({ spec, node: field }) => {
             const json = this._jsonOf(cls, node, 'output', spec.name);
-            const type = this._wireType(this._type(field, 'output'), json, field);
+            const type = this._wireType(this._type(field, 'output'), json, field, spec);
             const docs = this._docs(json, docOf(cls, spec.name).deprecated, {
               base: this._json.output.of(field),
             });
@@ -973,46 +995,43 @@ class SchemaBuild {
     }));
   }
 
-  /** The base name of a class type: its short name, after the names of its generic arguments. */
-  private _className(cls: AnyClass, node: TypeNode & { readonly kind: 'ref' }): string {
-    const name = this._genericName(cls, node);
-    if (name !== undefined) {
-      return name;
-    }
-    this._generics++;
-    return `Generics${String(this._generics).padStart(3, '0')}`;
+  /**
+   * The base name of a class type: its short name, after the names of its generic arguments
+   * (`HttpList<OrderDto>` → `OrderHttpList`, `Page<string | boolean>` → `StringOrBooleanPage`).
+   */
+  private _className(node: TypeNode & { readonly kind: 'ref' }): string {
+    return `${node.args.map((a) => this._argName(a)).join('')}${this._short(contractNames.nameOfNode(node))}`;
   }
 
-  /** The name of a class type from its arguments' names; `undefined` when one has none. */
-  private _genericName(
-    cls: AnyClass,
-    node: TypeNode & { readonly kind: 'ref' },
-  ): string | undefined {
-    const names: string[] = [];
-    for (const arg of node.args) {
-      const name = this._argName(arg);
-      if (name === undefined) {
-        return undefined;
+  /**
+   * The name of a generic argument: a scalar, a class, a literal or an enum by its name; a list,
+   * a union, an intersection or a tuple from the names of its items. Never a counter.
+   */
+  private _argName(node: TypeNode): string {
+    switch (node.kind) {
+      case 'ref': {
+        const scalar = this._scalarOf(node, 'output');
+        if (scalar !== undefined) {
+          return scalar.name;
+        }
+        return classOfNode(node) === undefined
+          ? pascalOf(this._short(node.name))
+          : this._className(node);
       }
-      names.push(name);
+      case 'array':
+        return `${this._argName(node.item)}List`;
+      case 'tuple':
+        return `${node.items.map((i) => this._argName(i)).join('')}Tuple`;
+      case 'union':
+        return node.items
+          .filter((i) => !isUndefined(i))
+          .map((i) => this._argName(i))
+          .join('Or');
+      case 'intersection':
+        return node.items.map((i) => this._argName(i)).join('And');
+      case 'literal':
+        return node.value === null ? 'Null' : pascalOf(String(node.value));
     }
-    return `${names.join('')}${this._short(getFqn(cls) ?? cls.name)}`;
-  }
-
-  /** The name of a generic argument, if it has one: a scalar, a class, a literal or an enum. */
-  private _argName(node: TypeNode): string | undefined {
-    if (node.kind !== 'ref') {
-      return undefined;
-    }
-    const scalar = this._scalarOf(node, 'output');
-    if (scalar !== undefined) {
-      return scalar.name;
-    }
-    const cls = classOfNode(node) as AnyClass | undefined;
-    if (cls !== undefined) {
-      return this._genericName(cls, node);
-    }
-    return this._choicesOf(node.name) === undefined ? undefined : this._short(node.name);
   }
 
   /** The last segment of an FQN, without a trailing `Dto`: `shop.order.OrderDto` → `Order`. */
@@ -1021,16 +1040,28 @@ class SchemaBuild {
     return last.length > 3 && last.endsWith('Dto') ? last.slice(0, -3) : last;
   }
 
-  /** The name itself when it is free, otherwise the name and the next number of the counter. */
-  private _name(base: string): string {
-    let name = base;
-    while (this._names.has(name)) {
-      this._clashes++;
-      name = `${base}${String(this._clashes).padStart(3, '0')}`;
-    }
-    this._names.add(name);
-    return name;
+  /**
+   * Takes the name for the type of `owner`.
+   * @throws {DeveloperError} `leyyo.core.contract.name-clash` when another type of the schema
+   * has it: names are never numbered, so they stay the same on every run.
+   */
+  private _name(name: string, owner: ContractOwner): string {
+    return this._names.claim(
+      name,
+      owner,
+      `GraphQL names a type by the last segment of its FQN (without Dto), so two classes of one short name clash even in two namespaces.\nGive one of them its own GraphQL name: @GraphqlName('${name}Of...') class ...\nor rename one of the classes.`,
+    );
   }
+}
+
+/** A text as a part of a GraphQL name: `'sedan-car'` → `SedanCar`, `'1'` → `V1`. */
+function pascalOf(text: string): string {
+  const name = text
+    .split(/[^A-Za-z0-9]+/)
+    .filter((part) => part !== '')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+  return /^[A-Za-z]/.test(name) ? name : `V${name}`;
 }
 
 class SchemaBuilderImpl implements SchemaBuilder {

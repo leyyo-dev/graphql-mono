@@ -15,6 +15,7 @@ import {
   generic,
   Input,
   Integer,
+  logger,
   Output,
   setFqn,
   variants,
@@ -284,7 +285,7 @@ describe('schema', () => {
 });
 
 describe('names', () => {
-  test('[graphql-t116] numbers a clashing name from 001 up, one counter per schema', () => {
+  test('[graphql-t116] two classes of one short name are a developer error naming both, never numbered', () => {
     class ACustomerDto {
       @Field('string') a!: string;
     }
@@ -293,18 +294,6 @@ describe('names', () => {
       @Field('string') b!: string;
     }
     setFqn(BCustomerDto, 'shop.b.CustomerDto');
-    class AItemDto {
-      @Field('string') a!: string;
-    }
-    setFqn(AItemDto, 'shop.a.ItemDto');
-    class BItemDto {
-      @Field('string') b!: string;
-    }
-    setFqn(BItemDto, 'shop.b.ItemDto');
-    class CItemDto {
-      @Field('string') c!: string;
-    }
-    setFqn(CItemDto, 'shop.c.ItemDto');
 
     @GraphqlResolver()
     class ClashResolver {
@@ -314,34 +303,24 @@ describe('names', () => {
       @GraphqlQuery() @Output(BCustomerDto) b(): undefined {
         return undefined;
       }
-      @GraphqlQuery() @Output(AItemDto) c(): undefined {
-        return undefined;
-      }
-      @GraphqlQuery() @Output(BItemDto) d(): undefined {
-        return undefined;
-      }
-      @GraphqlQuery() @Output(CItemDto) e(): undefined {
-        return undefined;
-      }
     }
 
-    const text = printSchema(schemaBuilder.build([ClashResolver]));
-    assert.ok(
-      text.includes(
-        [
-          'type Query {',
-          '  a: Customer',
-          '  b: Customer001',
-          '  c: Item',
-          '  d: Item002',
-          '  e: Item003',
-          '}',
-        ].join('\n'),
-      ),
+    testMatch.like(
+      testTool.errorOf(() => schemaBuilder.build([ClashResolver])),
+      {
+        code: 'leyyo.core.contract.name-clash',
+        params: {
+          contract: 'GraphQL schema',
+          name: 'Customer',
+          first: 'shop.a.CustomerDto',
+          second: 'shop.b.CustomerDto',
+          fix: testMatch.text(/@GraphqlName/),
+        },
+      },
     );
   });
 
-  test('[graphql-t117] names a generic with an unnamed argument Generics001', () => {
+  test('[graphql-t117] names a generic from the names of its arguments, a union too', () => {
     @GraphqlResolver()
     class GenericResolver {
       @GraphqlQuery()
@@ -352,11 +331,11 @@ describe('names', () => {
     }
 
     const text = printSchema(schemaBuilder.build([GenericResolver]));
-    assert.ok(text.includes('mixed: Generics001\n'));
-    assert.ok(text.includes('type Generics001 {\n  items: [JSON!]!'));
+    assert.ok(text.includes('mixed: StringOrBooleanPage\n'));
+    assert.ok(text.includes('type StringOrBooleanPage {\n  items: [JSON!]!'));
   });
 
-  test('[graphql-t118] numbers a type that takes a reserved name', () => {
+  test('[graphql-t118] a type that takes a reserved name is a developer error', () => {
     class QueryDto {
       @Field('string') q!: string;
     }
@@ -369,7 +348,58 @@ describe('names', () => {
       }
     }
 
-    assert.ok(printSchema(schemaBuilder.build([ReservedResolver])).includes('q: Query001\n'));
+    testMatch.like(
+      testTool.errorOf(() => schemaBuilder.build([ReservedResolver])),
+      {
+        code: 'leyyo.core.contract.name-clash',
+        params: { name: 'Query', first: 'the built-in type Query', second: 'shop.QueryDto' },
+      },
+    );
+  });
+
+  test('[graphql-t204] a list, a literal and a class are named in a generic, never with a counter', () => {
+    @GraphqlResolver()
+    class ListResolver {
+      @GraphqlQuery()
+      @Output(generic(PageDto, 'shop.order.CustomerDto[]'))
+      lists(): undefined {
+        return undefined;
+      }
+      @GraphqlQuery()
+      @Output(generic(PageDto, "'sedan'"))
+      sedans(): undefined {
+        return undefined;
+      }
+    }
+
+    const text = printSchema(schemaBuilder.build([ListResolver]));
+    assert.ok(text.includes('lists: CustomerListPage\n'));
+    assert.ok(text.includes('sedans: SedanPage\n'));
+  });
+
+  test('[graphql-t205] a class without an FQN is named by its class name and warned about once', () => {
+    class LooseDto {
+      @Field('string') id!: string;
+    }
+
+    @GraphqlResolver()
+    class LooseResolver {
+      @GraphqlQuery() @Output(LooseDto) one(): undefined {
+        return undefined;
+      }
+      @GraphqlQuery() @Output(generic(PageDto, LooseDto)) page(): undefined {
+        return undefined;
+      }
+    }
+
+    const lines = logger.$testCapture();
+    const text = printSchema(schemaBuilder.build([LooseResolver]));
+    assert.ok(text.includes('one: Loose\n'));
+    assert.ok(text.includes('page: LoosePage\n'));
+    testMatch.like(
+      lines.filter((l) => l.error?.code === 'leyyo.core.fqn.missing'),
+      [{ error: { params: { class: 'LooseDto' } } }],
+    );
   });
 });
 
@@ -662,6 +692,8 @@ describe('scalars from formats', () => {
     @Field('leyyo.core.Integer') @Integer({ min: 0, max: 100 }) battery!: number;
     @Field('leyyo.core.Integer') @Integer({ min: 0, max: 5_000_000_000 }) odometerMeters!: number;
     @Field('leyyo.core.Integer') rides!: number;
+    @Field('number') @Integer({ min: 18 }) riderAge!: number;
+    @Field('number') @Integer({ min: 1, max: 12 }) month!: number;
     @Field('leyyo.core.Port') telemetryPort!: number;
     @Field('velo.rental.IsFleetSerial') serial!: number;
     @Field('bigint') ledger!: bigint;
@@ -693,6 +725,12 @@ describe('scalars from formats', () => {
       assert.ok(bike.includes(line), line);
     }
     assert.ok(text.includes('scalar Long'));
+  });
+
+  test('[graphql-t207] @Integer on a number keeps it a safe integer: Int in 32 bits, else Float, never Long', () => {
+    const bike = text.slice(text.indexOf('type RentalBike {'));
+    assert.ok(bike.includes('riderAge: Float!'), 'riderAge');
+    assert.ok(bike.includes('month: Int!'), 'month');
   });
 
   test('[graphql-t127] a date is DateTime, a format with its own scalar that scalar with @specifiedBy', () => {

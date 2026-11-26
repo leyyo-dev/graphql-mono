@@ -53,7 +53,7 @@ already do. Nest's GraphQL stays more mature and has the larger plugin ecosystem
 
 **graphql-u10**
 
-## Schema names that never fail the build, generics included (2026-11-06)
+## Schema names that never move, generics included (2026-11-06, 2026-11-26)
 
 **Situation.** Two packages both have an `OrderDto`, and a service returns `Pair<CustomerDto>`
 and `HttpList<OrderDto>` from different queries. GraphQL names have no dots and no type
@@ -65,17 +65,20 @@ produced class by hand, and every team writes its own.
 
 **What Leyyo offers.** The schema builder names every type from its FQN and its type arguments:
 `shop.order.OrderDto` is `Order`, its input `OrderInput`, `Pair<CustomerDto>` is `CustomerPair`,
-`HttpList<OrderDto>` is `OrderHttpList`. A short name already taken gets a three-digit number
-(`Order001`); a generic of unnamed arguments is `Generics001`.
+`HttpList<OrderDto>` is `OrderHttpList`, `Page<string | boolean>` is `StringOrBooleanPage`. A
+short name already taken by another type is the developer error `leyyo.core.contract.name-clash`
+with both types named; `@GraphqlName` renames one. No name carries a counter.
 
 **What it brings.**
 
 - Generic DTOs work in GraphQL as in REST, with no factory per generic.
-- A clash never stops the service; the FQN stays the identity.
+- The schema is the same on every run; a client generated from it changes only when the code does.
 - Type names only have to be unique within one service's schema (see "One schema per service"
   below); a subgraph's names are those of its SDL.
 
-**graphql-u11**
+**graphql-u11** graphql-t117, graphql-t204, graphql-t205
+
+**graphql-d206** graphql-t116, graphql-t118 — Two `OrderDto` of two packages in one schema: Leyyo refuses to build it and names both; a number would change with the load order
 
 ## The rules of a field written in the schema (2026-11-06)
 
@@ -589,6 +592,20 @@ by the same rule as `graphqlEnum`. Postponed until that library exists. Not avai
 - GraphQL requests batch through the gateway's bulk with no extra code.
 
 **graphql-u29**
+
+## One scalar rule for every integer (2026-11-26)
+
+**Situation.** An age declared `@Field('number') @Integer({ min: 18 })` became `Long` (a decimal
+text), while a plain `leyyo.core.Integer` was `Float`: the same safe integer got two scalars,
+and a client read an age as a string.
+
+**What Leyyo offers.** An integer is `Int` when both its limits fit 32 bits, `Float` when it is a
+safe integer (its type is `leyyo.core.Integer` or its rule is `@Integer`) or its limits are within
+2^53, and `Long` only when its limits are larger, or unknown on an integer no rule keeps safe.
+
+**Why.** A scalar follows what the values can be, not which way the rule was written.
+
+**graphql-u208** graphql-t207, graphql-t126
 
 ## At parity with NestJS
 

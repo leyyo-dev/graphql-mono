@@ -388,15 +388,12 @@ describe('operations', () => {
     assert.ok(!('code' in (error?.extensions ?? {})));
   });
 
-  test('[graphql-t199] answers the params of the error as its public JSON gives them, $status too', async () => {
+  test('[graphql-t199] answers the params of the error as its public JSON gives them, never a $ param', async () => {
     const result = await runtime().execute({ query: '{ task(id: 3) { id } }' });
-    // The reserved `$` params travel as in every Leyyo error answer (HTTP bodies alike):
-    // `reviveError` of a caller reads `$status` of a class it does not know.
-    testMatch.same(result.errors?.[0]?.extensions['params'], {
-      entity: 'task',
-      id: 3,
-      $status: 404,
-    });
+    // The reserved `$` params stay on the server, as in every Leyyo error answer (HTTP bodies
+    // alike); the status travels beside the params, which `reviveError` of a caller reads.
+    testMatch.same(result.errors?.[0]?.extensions['params'], { entity: 'task', id: 3 });
+    assert.equal(result.errors?.[0]?.extensions['status'], 404);
   });
 
   test('[graphql-t35] hides the message of a 5xx and keeps the other fields', async () => {

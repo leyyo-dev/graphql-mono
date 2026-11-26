@@ -56,6 +56,7 @@ import { QueryTooLargeError } from './query-too-large.error.ts';
 import { QueryTooLongError } from './query-too-long.error.ts';
 import { resolverClasses, type GraphqlEndpoint } from './resolver.ts';
 import { schemaBuilder } from './schema-builder.ts';
+import { unsecuredResolvers } from './unsecured-resolvers.ts';
 
 const log = logger.named('leyyo.graphql.GraphqlRuntime');
 
@@ -203,6 +204,13 @@ interface Parents {
 }
 
 const CONTEXT = 'graphql';
+
+/** The root type of the fields of an operation kind; a field resolver's is its parent's. */
+const ROOT_TYPES: Readonly<Record<string, string>> = {
+  query: 'Query',
+  mutation: 'Mutation',
+  subscription: 'Subscription',
+};
 
 /** Whether the result of an operation comes in parts (a subscription, `@defer`, `@stream`). */
 function isAsyncIterable(value: unknown): value is AsyncIterable<GraphqlPayload> {
@@ -353,14 +361,26 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         ...(options.container === undefined ? {} : { container: options.container }),
       });
     const resolvers = options.resolvers ?? resolverClasses();
+    // The app's middleware runs once per operation; a resolver is secured by it or by its own.
+    const appMiddleware = this._appMiddleware(false);
     const built = schemaBuilder.build(resolvers, {
       resolve: (endpoint) => {
+        const plan = compile(endpoint);
+        const field = `${ROOT_TYPES[endpoint.kind] ?? endpoint.parent?.name ?? endpoint.host.name}.${endpoint.name}`;
+        const closed = unsecuredResolvers.check({
+          cls: endpoint.host,
+          member: endpoint.member,
+          field,
+          middleware: [...appMiddleware, ...plan.middleware],
+        });
         const own =
-          endpoint.kind === 'subscription'
-            ? this._subscriber(compile(endpoint))
-            : endpoint.isBatch
-              ? this._batchResolver(compile(endpoint))
-              : this._resolver(compile(endpoint));
+          closed !== undefined
+            ? this._closed(closed, field)
+            : endpoint.kind === 'subscription'
+              ? this._subscriber(plan)
+              : endpoint.isBatch
+                ? this._batchResolver(plan)
+                : this._resolver(plan);
         const fn =
           endpoint.parent !== undefined && fieldGuard.mayHide(endpoint.parent, endpoint.name)
             ? this._guarded(endpoint.parent, endpoint.name, own)
@@ -372,13 +392,19 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     const tools: GraphqlExtensionTools = {
       resolvers,
       resolverOf: (host, member) => {
-        const fn = this._resolver(
-          compileHandler(host, member, {
-            pipeline: resolverSettings,
-            joinScope: true,
-            ...(options.container === undefined ? {} : { container: options.container }),
-          }),
-        );
+        const plan = compileHandler(host, member, {
+          pipeline: resolverSettings,
+          joinScope: true,
+          ...(options.container === undefined ? {} : { container: options.container }),
+        });
+        const field = `${host.name}.${member}`;
+        const closed = unsecuredResolvers.check({
+          cls: host,
+          member,
+          field,
+          middleware: [...appMiddleware, ...plan.middleware],
+        });
+        const fn = closed === undefined ? this._resolver(plan) : this._closed(closed, field);
         this._public.set(fn, this._isPublicMethod(host, member));
         return fn;
       },
@@ -761,6 +787,18 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       (m) =>
         (m.def.contexts ?? []).includes(CONTEXT) && !(isPublic && m.def.tags.includes('security')),
     );
+  }
+
+  /**
+   * The resolve (or subscribe) function of a resolver closed for want of security
+   * (`unsecuredResolvers`): every call of its field fails with the developer error the warning
+   * at start named; the client sees a hidden 500, the log names the problem.
+   */
+  private _closed(error: DeveloperError, field: string): GraphQLFieldResolver<unknown, unknown> {
+    return () => {
+      log.error('a closed resolver was called', error, { field });
+      throw graphqlErrors.from(error);
+    };
   }
 
   /**

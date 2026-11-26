@@ -1,6 +1,9 @@
 import { Config, Field } from '@leyyo/core';
 
-/** Limits of the operations a GraphQL runtime runs (`GRAPHQL_*`); read for every operation. */
+/**
+ * Limits of the operations a GraphQL runtime runs (`GRAPHQL_*`); read for every operation, the
+ * closing of resolvers without security when a runtime is created.
+ */
 @Config('leyyo.graphql.GraphqlConfig', { prefix: 'GRAPHQL' })
 export class GraphqlConfig {
   /** The deepest nesting of fields an operation may ask for (`GRAPHQL_MAX_DEPTH`). */
@@ -18,4 +21,11 @@ export class GraphqlConfig {
    * everywhere else.
    */
   @Field('boolean | undefined') introspection: boolean | undefined;
+  /**
+   * `GRAPHQL_SHOULD_CLOSE_UNSECURED_HANDLERS`: whether a resolver with neither security nor
+   * `@Public` is closed in production and staging (`DEPLOY_ENV`, else `NODE_ENV`; its field
+   * answers a developer error, 500), on by default; `false` keeps it open there too, with the
+   * warning only (`leyyo.graphql.resolver.unsecured`), as in every other environment.
+   */
+  @Field('boolean') shouldCloseUnsecuredHandlers = true;
 }

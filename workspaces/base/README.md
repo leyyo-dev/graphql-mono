@@ -208,14 +208,28 @@ class EmployeeResolver {
 }
 ```
 
+## Resolvers without security
+
+Every resolver says who may call it: a security middleware (a decorator of `@leyyo/security` such
+as `@Authenticate()` on the method or its class, or one the app uses for the `graphql` context)
+or `@Public()` for a field open to everyone. `graphqlEngine.create` warns of every resolver that
+says neither (`leyyo.graphql.resolver.unsecured`, also written to `.TODO.md` on a developer
+machine). In production and staging (`DEPLOY_ENV`, else `NODE_ENV`; an unstated environment is
+production) such a resolver is closed: its field answers a developer error
+(`leyyo.graphql.unsecured-resolver`, a hidden 500 to the client) and the log names it.
+`GRAPHQL_SHOULD_CLOSE_UNSECURED_HANDLERS=false` keeps it open there too, with the warning only;
+`@Suppress('leyyo.graphql.resolver.unsecured', reason)` on the resolver silences the warning and
+keeps it open. Leyyo's own resolvers (an FQN starting with `leyyo.`) are not checked.
+
 ## Limits
 
-| Env                     | Default                                             |                             |
-| ----------------------- | --------------------------------------------------- | --------------------------- |
-| `GRAPHQL_MAX_DEPTH`     | `10`                                                | deepest nesting of fields   |
-| `GRAPHQL_MAX_FIELDS`    | `500`                                               | most fields of an operation |
-| `GRAPHQL_MAX_TOKENS`    | `10000`                                             | most tokens of its text     |
-| `GRAPHQL_INTROSPECTION` | on only with `IS_LOCAL` or `DEPLOY_ENV=development` | `__schema` and `__type`     |
+| Env                                       | Default                                             |                                                             |
+| ----------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------- |
+| `GRAPHQL_MAX_DEPTH`                       | `10`                                                | deepest nesting of fields                                   |
+| `GRAPHQL_MAX_FIELDS`                      | `500`                                               | most fields of an operation                                 |
+| `GRAPHQL_MAX_TOKENS`                      | `10000`                                             | most tokens of its text                                     |
+| `GRAPHQL_INTROSPECTION`                   | on only with `IS_LOCAL` or `DEPLOY_ENV=development` | `__schema` and `__type`                                     |
+| `GRAPHQL_SHOULD_CLOSE_UNSECURED_HANDLERS` | `true`                                              | closes resolvers without security in production and staging |
 
 An operation beyond them is refused before anything runs, with no `data` (400 over HTTP):
 `QueryTooDeepError` (`depth`, `maxDepth`), `QueryTooLargeError` (`fields`, `maxFields`),

@@ -22,6 +22,7 @@ import {
   Inject,
   Injectable,
   Input,
+  HIDDEN_ERROR_NAME,
   MapErrorTextSource,
   MultipleError,
   NoInput,
@@ -435,7 +436,7 @@ describe('operations', () => {
     testMatch.same(result.data, { broken: null, health: 'ok' });
     const [error] = result.errors ?? [];
     assert.equal(error?.message, 'Internal error');
-    testMatch.like(error.extensions, { name: 'InternalError', status: 500 });
+    testMatch.like(error.extensions, { name: HIDDEN_ERROR_NAME, status: 500 });
   });
 
   test('[graphql-t36] runs the app middleware once per operation, in the context the resolvers share', async () => {
@@ -537,7 +538,7 @@ describe('operations', () => {
       projects: [1, 2, 3].map((id) => ({ id, broken: null })),
     });
     assert.equal(result.errors?.length, 3);
-    testMatch.like(result.errors[0]?.extensions, { name: 'InternalError', status: 500 });
+    testMatch.like(result.errors[0]?.extensions, { name: HIDDEN_ERROR_NAME, status: 500 });
   });
   test('[graphql-t212] a batch field reading a field its parent DTO lacks fails once, with the DTO and the field named', async () => {
     parentMistakes.length = 0;
@@ -546,7 +547,7 @@ describe('operations', () => {
       projects: [1, 2, 3].map((id) => ({ id, ownerCode: null })),
     });
     assert.equal(result.errors?.length, 3);
-    testMatch.like(result.errors[0]?.extensions, { name: 'InternalError', status: 500 });
+    testMatch.like(result.errors[0]?.extensions, { name: HIDDEN_ERROR_NAME, status: 500 });
     assert.equal(parentMistakes.length, 1);
     testMatch.like(parentMistakes[0], {
       code: 'leyyo.graphql.parent-field-unknown',
@@ -744,7 +745,7 @@ describe('error texts', () => {
   });
 
   test('[graphql-t58] keeps the hidden message of a 5xx in every language', async () => {
-    errorTexts.use(new MapErrorTextSource({ tr: { InternalError: 'İç hata' } }));
+    errorTexts.use(new MapErrorTextSource({ tr: { [HIDDEN_ERROR_NAME]: 'İç hata' } }));
     const result = await runtime().execute({ query: '{ broken }' }, () => {
       callLanguage.set('tr');
     });
@@ -784,7 +785,7 @@ describe('durations and timeouts', () => {
     const settings = new PipelineSettings().use(registry.get(Timeout), 20);
     const result = await withSettings(settings).execute({ query: '{ slow }' });
     assert.equal(result.data, undefined);
-    testMatch.like(result.errors?.[0]?.extensions, { name: 'InternalError', status: 504 });
+    testMatch.like(result.errors?.[0]?.extensions, { name: HIDDEN_ERROR_NAME, status: 504 });
   });
 });
 
@@ -1051,7 +1052,7 @@ describe('subscriptions', () => {
     testMatch.same(hidden[0]?.['data'], { failing: { n: 1 } });
     const [internal] = (hidden[1]?.['errors'] ?? []) as GraphQLError[];
     assert.equal(internal?.message, 'Internal error');
-    testMatch.like(internal.extensions, { name: 'InternalError', status: 500 });
+    testMatch.like(internal.extensions, { name: HIDDEN_ERROR_NAME, status: 500 });
     assert.ok(!JSON.stringify(hidden).includes('db-7'));
     const refused = await read(2);
     const [missing] = (refused[1]?.['errors'] ?? []) as GraphQLError[];

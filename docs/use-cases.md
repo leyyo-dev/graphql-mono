@@ -243,7 +243,7 @@ details and translating messages are `formatError` work the team writes.
 
 **What Leyyo offers.** A failed call becomes a `GraphQLError` with
 `extensions: { name, status, params, correlation }`, never a code. A 5xx answers `Internal error`
-and `InternalError` only. Messages, and each item of a multiple error, are in the call's language,
+and `leyyo.core.InternalError` only. Messages, and each item of a multiple error, are in the call's language,
 and the answer names it: `Content-Language` over HTTP, `extensions.language` over graphql-ws.
 
 **What it brings.**

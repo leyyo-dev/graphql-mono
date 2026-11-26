@@ -10,6 +10,7 @@ import {
   defineAslRules,
   defineEnricher,
   Field,
+  HIDDEN_ERROR_NAME,
   Input,
   Logger,
   NoInput,
@@ -425,7 +426,7 @@ describe('failures', () => {
     testMatch.same(payloads[0]?.data, { failing: { n: 1 } });
     const error = payloads[1]?.errors?.[0];
     assert.equal(error?.message, 'Internal error');
-    testMatch.like(error.extensions, { name: 'InternalError', status: 500 });
+    testMatch.like(error.extensions, { name: HIDDEN_ERROR_NAME, status: 500 });
     assert.ok(!JSON.stringify(payloads).includes('db-7'));
     await client.dispose();
   });

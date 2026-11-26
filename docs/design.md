@@ -156,7 +156,7 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   once per batch. Calls with other arguments (the JSON of their args) are batched apart.
 - A batch that fails fails each of its calls with the same error. A result list of another
   length is a developer error (`leyyo.graphql.batch-length`, logged), so each call gets
-  `InternalError`.
+  `leyyo.core.InternalError`.
 - The parents are what the parent's resolver sent through its `@Output` DTO, as for `parentOf`,
   not the records it returned (graphql-211, 2026-11-26): the DTO is the contract of the type, the
   output pipeline has already left out what the caller may not see, and mapping each sent object
@@ -182,7 +182,7 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   `graphql.{operation name or kind}`) or into the log, once per operation. Each resolver
   reports its own call besides.
 - Timeouts: the app's `@Timeout` (`pipeline.use(registry.get(Timeout), ms)`) is an interceptor,
-  so it wraps the whole operation and ends it with a 504 (`InternalError` to the client); a
+  so it wraps the whole operation and ends it with a 504 (`leyyo.core.InternalError` to the client); a
   resolver's own `@Timeout` ends only its field.
 - An app check of the `input` stage is refused at `create` (`leyyo.graphql.app-input-check`): an
   operation has no single input. Put it on the resolvers.
@@ -199,7 +199,7 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   the shared context, so sibling fields running at once never see each other's parent.
 - Errors: a failed call becomes a `GraphQLError` with
   `extensions: { name, status, params, correlation }`, never a code; 5xx with `Internal error`
-  and `InternalError` only. An app middleware that refuses ends the operation without `data`.
+  and `leyyo.core.InternalError` (`HIDDEN_ERROR_NAME` of `@leyyo/core`) only. An app middleware that refuses ends the operation without `data`.
   Syntax and validation errors come from graphql-js as they are. A subscription whose source
   throws after its first event ends with one more payload carrying the error made the same way,
   so a 5xx message never leaves through graphql-ws (2026-11-15). `@leyyo/graphql-ws` binds
@@ -212,7 +212,7 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   errors carried it, hidden 5xx too): it names the locale of the texts an answer carries
   (`callLanguage.locale`, the tag the language policy of leyyo/core accepted: `pt` by default,
   `pt-BR` once `@leyyo/i18n-locale` is attached) and is given only when there are such texts: a
-  public Leyyo error (`extensions.name`, not `InternalError`) while the process has error texts,
+  public Leyyo error (`extensions.name`, not `leyyo.core.InternalError`) while the process has error texts,
   or data of a call that set a language of its own (`callLanguage.given`). GraphQL's own errors
   (syntax, validation) are English and name none. `graphqlLanguage.of(payload, call)` of
   `@leyyo/graphql` decides. Over HTTP it is the `Content-Language` header with

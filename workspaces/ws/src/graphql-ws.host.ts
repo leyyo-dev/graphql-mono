@@ -1,10 +1,11 @@
-import { Injectable, OnBootstrap, OnDrain } from '@leyyo/core';
+import { containerOf, Injectable, OnBootstrap, OnDrain } from '@leyyo/core';
 import { graphqlEngine, resolverClasses } from '@leyyo/graphql';
 import { graphqlWs, type GraphqlWsEndpoint } from './graphql-ws.ts';
 
 /**
  * Puts the subscriptions endpoint into the lifecycle: at bootstrap, before `HttpServerHost` starts
- * the server, it builds the runtime of every `@GraphqlResolver` and takes the WebSocket upgrades
+ * the server, it builds the runtime of the `@GraphqlResolver` classes of the application it runs in
+ * (those of its container) and takes the WebSocket upgrades
  * of `/graphql` when the schema has a subscription; it closes the connections when the
  * application drains. Add it next to `GraphqlHttpHost`; mount by hand (`graphqlWs.mount`) for
  * other options, without it.
@@ -19,10 +20,11 @@ export class GraphqlWsHost {
    */
   @OnBootstrap()
   serve(): void {
-    if (resolverClasses().length === 0) {
+    const container = containerOf(this);
+    if (resolverClasses(container).length === 0) {
       return;
     }
-    const runtime = graphqlEngine.create();
+    const runtime = graphqlEngine.create({ container });
     if (
       runtime.schema.getSubscriptionType() !== undefined &&
       runtime.schema.getSubscriptionType() !== null

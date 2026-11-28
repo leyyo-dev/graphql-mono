@@ -63,7 +63,10 @@ const log = logger.named('leyyo.graphql.GraphqlRuntime');
 
 /** Options of `graphqlEngine.create`. */
 export interface GraphqlEngineOptions {
-  /** The `@GraphqlResolver` classes of the service; every one in the registry by default. */
+  /**
+   * The `@GraphqlResolver` classes of the service; by default those of `container` (every one of
+   * the process with the global container).
+   */
   readonly resolvers?: readonly AnyClass[];
   /** Where the resolver instances come from; the global container by default. */
   readonly container?: Container;
@@ -361,7 +364,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         joinScope: true,
         ...(options.container === undefined ? {} : { container: options.container }),
       });
-    const resolvers = options.resolvers ?? resolverClasses();
+    const resolvers = options.resolvers ?? resolverClasses(options.container);
     // The app's middleware runs once per operation; a resolver is secured by it or by its own.
     const appMiddleware = this._appMiddleware(false);
     const built = schemaBuilder.build(resolvers, {

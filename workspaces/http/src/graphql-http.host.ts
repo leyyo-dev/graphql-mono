@@ -1,12 +1,13 @@
-import { Injectable, OnBootstrap } from '@leyyo/core';
+import { containerOf, Injectable, OnBootstrap } from '@leyyo/core';
 import { graphqlEngine, resolverClasses } from '@leyyo/graphql';
 import { graphqlHttp } from './graphql-http.ts';
 
 /**
  * Puts the GraphQL endpoint into the lifecycle: at bootstrap, before `HttpServerHost` starts the
- * server, it builds the runtime of every `@GraphqlResolver` and mounts it at `/graphql`. Add it to
- * the container next to `HttpServerHost`; mount by hand (`graphqlHttp.mount`) for another path or
- * other options, without it.
+ * server, it builds the runtime of the `@GraphqlResolver` classes of the application it runs in
+ * (those of its container, not every resolver of the process) and mounts it at `/graphql`. Add it
+ * to the container next to `HttpServerHost`; mount by hand (`graphqlHttp.mount`) for another path
+ * or other options, without it.
  */
 @Injectable()
 export class GraphqlHttpHost {
@@ -17,9 +18,10 @@ export class GraphqlHttpHost {
    */
   @OnBootstrap()
   serve(): void {
-    if (resolverClasses().length === 0) {
+    const container = containerOf(this);
+    if (resolverClasses(container).length === 0) {
       return;
     }
-    graphqlHttp.mount(graphqlEngine.create());
+    graphqlHttp.mount(graphqlEngine.create({ container }));
   }
 }

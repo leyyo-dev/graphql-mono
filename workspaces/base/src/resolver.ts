@@ -1,5 +1,6 @@
 import {
   builtin,
+  container as globalContainer,
   defineEndpoint,
   defineHost,
   DeveloperError,
@@ -11,6 +12,7 @@ import {
   toNode,
   typeRecords,
   type AnyClass,
+  type Container,
   type TypeInput,
   type TypeNode,
 } from '@leyyo/core';
@@ -430,7 +432,11 @@ export function resolverTypeOf(cls: AnyClass): AnyClass | undefined {
   return host?.options as AnyClass | undefined;
 }
 
-/** Every `@GraphqlResolver` class linked to the registry, in the order they were defined. */
-export function resolverClasses(): readonly AnyClass[] {
-  return registry.classesBy(resolverDef);
+/**
+ * The `@GraphqlResolver` classes of `container` (the global one by default, which sees every
+ * one), in the order they were defined. The hosts give the container of the application they run
+ * in, so an application with its own `classes` serves only its own resolvers.
+ */
+export function resolverClasses(container: Container = globalContainer): readonly AnyClass[] {
+  return container.classesBy(resolverDef);
 }

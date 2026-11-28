@@ -254,7 +254,20 @@ describe('mistakes', () => {
 });
 
 describe('lifecycle', () => {
-  test('[graphql-t165] mounts every resolver at /graphql before the server starts', async () => {
+  test('[graphql-t165] mounts the resolvers of the application at /graphql before the server starts', async () => {
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    const lifecycle = testTool.lifecycle([HttpServerHost, GraphqlHttpHost, NoteResolver]);
+    await lifecycle.start();
+    const reply = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello }' },
+    });
+    testMatch.same(bodyOf(reply), { data: { hello: 'hi' } });
+    await lifecycle.stop();
+  });
+
+  test('[graphql-t225] a resolver defined in the process but not in the application is not served', async () => {
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
     const lifecycle = testTool.lifecycle([HttpServerHost, GraphqlHttpHost]);
     await lifecycle.start();
@@ -263,7 +276,7 @@ describe('lifecycle', () => {
       path: '/notes-api/graphql',
       body: { query: '{ hello }' },
     });
-    testMatch.same(bodyOf(reply), { data: { hello: 'hi' } });
+    assert.equal(reply.status, 404);
     await lifecycle.stop();
   });
 

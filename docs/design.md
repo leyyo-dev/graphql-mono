@@ -92,10 +92,14 @@ order the builder met the types and hid the clash.
   `SERVER_IS_BAGGAGE_TRUSTED`, the same as the server's own routes); without one
   `PROPAGATION_TRUSTED_KINDS` of `@leyyo/core` decides (none by default). The same holds for
   `graphqlWs`, on the headers of the upgrade.
-- `GraphqlHttpHost` (next to `HttpServerHost` in the container) mounts the runtime of every
-  `@GraphqlResolver` at `/graphql` at bootstrap, before the server starts, as `OpenApiHost` of
-  leyyo/doc-mono does; nothing without resolvers, `leyyo.graphql.no-server` without a server.
-  `graphqlEngine.create()` without `resolvers` takes every registered one (`resolverClasses()`).
+- `GraphqlHttpHost` (next to `HttpServerHost` in the container) mounts the runtime of the
+  `@GraphqlResolver` classes of its application's container (`containerOf(this)`) at `/graphql`
+  at bootstrap, before the server starts, as `OpenApiHost` of leyyo/doc-mono does; nothing
+  without resolvers, `leyyo.graphql.no-server` without a server. `GraphqlWsHost` builds its
+  runtime the same way. `graphqlEngine.create({ container })` without `resolvers` takes those of
+  `container` (`resolverClasses(container)`), the global container by default, which sees every
+  registered one. So a test application with its own `classes` serves only the resolvers it
+  lists, as the HTTP server, the broker listeners and the scheduler do (common-156).
 - The routes go through `httpServer.addRoute` (leyyo/server-mono 4.1.28): on the provider and
   in the router of `httpServer`, so `httpServer.dispatch` (the service's own bulk,
   `@leyyo/app-bulk`) answers them like a controller's route. The gateway's bulk sends its

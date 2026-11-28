@@ -161,6 +161,12 @@ const runtime = graphqlEngine.create({ resolvers: [OrderResolver] });
 const result = await runtime.execute({ query: '{ orders { id status } }' });
 ```
 
+Without `resolvers`, `graphqlEngine.create({ container })` takes the `@GraphqlResolver` classes of
+that container (`resolverClasses(container)`), and `graphqlEngine.create()` those of the global
+container, which sees every resolver of the process. The hosts of `@leyyo/graphql-http` and
+`@leyyo/graphql-ws` give the container of their application, so an application with its own
+`classes` serves only the resolvers it lists.
+
 Each operation runs in its own `graphql` context: the app's middleware once, then every resolver
 with its own middleware, in that context. A failed resolver nulls only its field; its error has
 `extensions: { name, status, params, correlation }`: `name` is the FQN of the error's class

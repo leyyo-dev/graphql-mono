@@ -54,7 +54,12 @@ graphqlHttp.mount(graphqlEngine.create({ resolvers: [OrderResolver] }));
 ```
 
 Or let the lifecycle do it: add `GraphqlHttpHost` to the container next to `HttpServerHost`, and
-every `@GraphqlResolver` is served at `/graphql`.
+the `@GraphqlResolver` classes of the application are served at `/graphql`: those its container
+sees, never every resolver defined in the process. An application that lists its own `classes` (a
+test lifecycle, `testTool.lifecycle([HttpServerHost, GraphqlHttpHost, OrderResolver])`, too) lists
+its resolvers there; a resolver that is only imported is no longer served (without any, nothing is
+mounted and `/graphql` answers 404). An application on the global container (`bootstrap` without
+`classes`) never notices.
 
 - `POST` for every operation, `GET` for queries only (a mutation is 405).
 - A `POST` sends its operation as `application/json` (a charset may follow). A form,

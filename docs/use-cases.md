@@ -40,8 +40,9 @@ export class OrderResolver {
 **What it brings.**
 
 - One DTO serves REST, GraphQL and the OpenAPI document; a rule changed once changes everywhere.
-- `GraphqlHttpHost` next to `HttpServerHost` mounts every `@GraphqlResolver` at `/graphql` at
-  bootstrap; there is no module to configure.
+- `GraphqlHttpHost` next to `HttpServerHost` mounts the `@GraphqlResolver` classes of the
+  application (those of its container) at `/graphql` at bootstrap; there is no module to
+  configure, and a test application with its own `classes` serves only its resolvers.
 - Lists follow the same paging contract as REST (`PageQuery`, `HttpList` give
   `limit`, `offset` and `{ items, pagination }`).
 - Every decorator carries the `Graphql` prefix, so a service that imports `@Query` (a field
@@ -51,7 +52,7 @@ export class OrderResolver {
 whose plugins and contexts would repeat what the DI, middleware and call scope of `@leyyo/core`
 already do. Nest's GraphQL stays more mature and has the larger plugin ecosystem.
 
-**graphql-u10**
+**graphql-u10** graphql-t165, graphql-t225
 
 **graphql-d221** graphql-t99, graphql-t218 — A field name that is no GraphQL name (`order-list`, `1st`): Leyyo refuses it where the decorator is written, and its fix shows that decorator with a plain string (`@GraphqlQuery('orders')`)
 

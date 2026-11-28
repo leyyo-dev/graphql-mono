@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphql-ws",
-  "version": "2.0.21",
+  "version": "2.0.22",
   "description": "GraphQL subscriptions of a Leyyo service over WebSocket (graphql-transport-ws), on the port of the http-server of @leyyo/server",
   "keywords": [
     "leyyo",

@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/graphql-federation",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "A Leyyo GraphQL service as a subgraph of Apollo Federation 2: _service and _entities, @key from its reference resolvers, the federation directives on its types and fields",
   "keywords": [
     "leyyo",
     "graphql",
     "federation",
     "subgraph",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

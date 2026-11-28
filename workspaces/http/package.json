@@ -1,11 +1,12 @@
 {
   "name": "@leyyo/graphql-http",
-  "version": "2.0.18",
+  "version": "2.0.19",
   "description": "The GraphQL endpoint of a Leyyo service, served by the http-server of @leyyo/server",
   "keywords": [
     "leyyo",
     "graphql",
     "http",
+    "stable",
     "typescript",
     "x-be-component",
     "x-mr-child"

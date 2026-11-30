@@ -126,21 +126,21 @@ reaches the call context through the same middleware.
 
 ## Value types
 
-A type several subgraphs serve as data without an identity of its own, a pair (`BrandPair`) or
-the paging types (`HttpPagination`, `BrandPairHttpList`), is printed `@shareable` on its own: its
+A type several subgraphs serve as data without an identity of its own, a lookup (`BrandLookup`) or
+the paging types (`HttpPagination`, `BrandLookupHttpList`), is printed `@shareable` on its own: its
 class (or a parent) carries `@GraphqlValueType()` of `@leyyo/graphql`, or it is a paging DTO of
-`@leyyo/common-http`. `PairDto` of `@leyyo/entity-graphql` carries the marker, so every pair type
-composes when the catalog's `brandPair(id)` and the rental fleet's `rentalBike.brand` both answer
-`BrandPair`:
+`@leyyo/common-http`. `LookupDto` of `@leyyo/entity-graphql` carries the marker, so every lookup type
+composes when the catalog's `brandLookup(id)` and the rental fleet's `rentalBike.brand` both answer
+`BrandLookup`:
 
 ```graphql
-type BrandPair implements Pair @shareable {
+type BrandLookup implements Lookup @shareable {
   id: String!
   name: String!
   country: String
 }
 
-interface Pair {
+interface Lookup {
   id: String!
   name: String!
 }

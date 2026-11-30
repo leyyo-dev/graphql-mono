@@ -179,29 +179,33 @@ describe('composition of Apollo Federation 2', () => {
   });
 });
 
-// Value types: the pair of a brand, as the catalog serves it (`brandPair(id)`, a paged
-// `brandPairs`) and as the rental fleet embeds it in its bikes (`rentalBike.brand`), both with
-// paged lists, so `HttpPagination` is in both subgraphs too. Like `PairDto` of
+// Value types: the lookup of a brand, as the catalog serves it (`brandLookup(id)`, a paged
+// `brandLookups`) and as the rental fleet embeds it in its bikes (`rentalBike.brand`), both with
+// paged lists, so `HttpPagination` is in both subgraphs too. Like `LookupDto` of
 // `@leyyo/entity-graphql`: a value interface, its implementers values by inheritance.
 
 @GraphqlValueType()
 @GraphqlInterface()
-class PairDto {
+class LookupDto {
   @Field('string') id!: string;
   @Field('string') name!: string;
 }
-setFqn(PairDto, 'velo.common.PairDto');
+setFqn(LookupDto, 'velo.common.LookupDto');
 
-class BrandPairDto extends PairDto {
+class BrandLookupDto extends LookupDto {
   @Field('string | undefined') country?: string;
 }
-setFqn(BrandPairDto, 'velo.catalog.BrandPair');
+setFqn(BrandLookupDto, 'velo.catalog.BrandLookup');
 
-const brandPairOf = (id: string): BrandPairDto | undefined => {
+const brandLookupOf = (id: string): BrandLookupDto | undefined => {
   const brand = veloBrands.find((b) => b.id === id);
   return brand === undefined
     ? undefined
-    : Object.assign(new BrandPairDto(), { id: brand.id, name: brand.name, country: brand.country });
+    : Object.assign(new BrandLookupDto(), {
+        id: brand.id,
+        name: brand.name,
+        country: brand.country,
+      });
 };
 
 class IdDto {
@@ -213,22 +217,22 @@ setFqn(IdDto, 'velo.common.Id');
 class BrandResolver {
   @GraphqlQuery()
   @Input(IdDto)
-  @Output('velo.catalog.BrandPair | undefined')
-  brandPair(input: IdDto): BrandPairDto | undefined {
-    return brandPairOf(input.id);
+  @Output('velo.catalog.BrandLookup | undefined')
+  brandLookup(input: IdDto): BrandLookupDto | undefined {
+    return brandLookupOf(input.id);
   }
 
   @GraphqlQuery()
   @Input(PageQuery)
-  @Output(generic(HttpList, BrandPairDto))
-  brandPairs(): HttpList<BrandPairDto> {
-    return HttpList.of(veloBrands.flatMap((b) => brandPairOf(b.id) ?? []));
+  @Output(generic(HttpList, BrandLookupDto))
+  brandLookups(): HttpList<BrandLookupDto> {
+    return HttpList.of(veloBrands.flatMap((b) => brandLookupOf(b.id) ?? []));
   }
 }
 
 class FleetBikeDto {
   @Field('string') id!: string;
-  @Field('velo.catalog.BrandPair') brand!: BrandPairDto;
+  @Field('velo.catalog.BrandLookup') brand!: BrandLookupDto;
 }
 setFqn(FleetBikeDto, 'velo.rental.FleetBike');
 
@@ -249,31 +253,31 @@ class RentalBikeResolver {
   }
 }
 
-// The same shapes without the value marker: a pair interface and a brand pair of the same GraphQL
-// names (`Pair`, `BrandPair`), served by two subgraphs.
+// The same shapes without the value marker: a lookup interface and a brand lookup of the same GraphQL
+// names (`Lookup`, `BrandLookup`), served by two subgraphs.
 @GraphqlInterface()
-class PlainPairDto {
+class PlainLookupDto {
   @Field('string') id!: string;
   @Field('string') name!: string;
 }
-setFqn(PlainPairDto, 'velo.plain.PairDto');
+setFqn(PlainLookupDto, 'velo.plain.LookupDto');
 
-class PlainBrandPairDto extends PlainPairDto {}
-setFqn(PlainBrandPairDto, 'velo.plain.BrandPair');
+class PlainBrandLookupDto extends PlainLookupDto {}
+setFqn(PlainBrandLookupDto, 'velo.plain.BrandLookup');
 
 @GraphqlResolver()
 class PlainBrandResolver {
   @GraphqlQuery()
   @Input(IdDto)
-  @Output('velo.plain.BrandPair | undefined')
-  brandPair(): PlainBrandPairDto | undefined {
+  @Output('velo.plain.BrandLookup | undefined')
+  brandLookup(): PlainBrandLookupDto | undefined {
     return undefined;
   }
 }
 
 class PlainRentalBikeDto {
   @Field('string') id!: string;
-  @Field('velo.plain.BrandPair') brand!: PlainBrandPairDto;
+  @Field('velo.plain.BrandLookup') brand!: PlainBrandLookupDto;
 }
 setFqn(PlainRentalBikeDto, 'velo.plain.RentalBike');
 
@@ -287,7 +291,7 @@ class PlainRentalBikeResolver {
   }
 }
 
-// A type that is neither a value nor an entity, served by two subgraphs next to the pair.
+// A type that is neither a value nor an entity, served by two subgraphs next to the lookup.
 class BrandStatsDto {
   @Field('string') brand!: string;
   @Field('leyyo.core.Integer') rentals!: number;
@@ -298,9 +302,9 @@ setFqn(BrandStatsDto, 'velo.rental.BrandStats');
 class CatalogStatsResolver {
   @GraphqlQuery()
   @Input(IdDto)
-  @Output('velo.catalog.BrandPair | undefined')
-  brandPair(input: IdDto): BrandPairDto | undefined {
-    return brandPairOf(input.id);
+  @Output('velo.catalog.BrandLookup | undefined')
+  brandLookup(input: IdDto): BrandLookupDto | undefined {
+    return brandLookupOf(input.id);
   }
 
   @GraphqlQuery()
@@ -330,16 +334,16 @@ const codesOf = (result: ReturnType<typeof composeServices>): readonly unknown[]
   (result.errors ?? []).map((e) => e.extensions['code']);
 
 describe('value types served by several subgraphs', () => {
-  test('[graphql-t144] a pair type and the paging types are @shareable in the subgraph SDL', () => {
+  test('[graphql-t144] a lookup type and the paging types are @shareable in the subgraph SDL', () => {
     const sdl = graphqlFederation.sdl([BrandResolver]);
-    assert.ok(sdl.includes('type BrandPair implements Pair @shareable {'), sdl);
-    assert.ok(sdl.includes('type BrandPairHttpList @shareable {'), sdl);
+    assert.ok(sdl.includes('type BrandLookup implements Lookup @shareable {'), sdl);
+    assert.ok(sdl.includes('type BrandLookupHttpList @shareable {'), sdl);
     assert.ok(sdl.includes('type HttpPagination @shareable {'), sdl);
     // Never on the interface: Federation allows @shareable on object types and fields only.
-    assert.ok(sdl.includes('interface Pair {'), sdl);
+    assert.ok(sdl.includes('interface Lookup {'), sdl);
   });
 
-  test('[graphql-t145] the catalog and the rental subgraphs both serving BrandPair compose', () => {
+  test('[graphql-t145] the catalog and the rental subgraphs both serving BrandLookup compose', () => {
     const result = composeServices([
       subgraph('catalog', BrandResolver),
       subgraph('rental', RentalBikeResolver),
@@ -351,7 +355,7 @@ describe('value types served by several subgraphs', () => {
     const supergraph = result.supergraphSdl ?? '';
     assert.ok(
       supergraph.includes(
-        'type BrandPair implements Pair\n  @join__implements(graph: CATALOG, interface: "Pair")',
+        'type BrandLookup implements Lookup\n  @join__implements(graph: CATALOG, interface: "Lookup")',
       ),
       supergraph,
     );
@@ -361,7 +365,7 @@ describe('value types served by several subgraphs', () => {
     );
   });
 
-  test('[graphql-t146] the same pair type without the value marker is refused', () => {
+  test('[graphql-t146] the same lookup type without the value marker is refused', () => {
     const result = composeServices([
       subgraph('catalog', PlainBrandResolver),
       subgraph('rental', PlainRentalBikeResolver),
@@ -369,7 +373,7 @@ describe('value types served by several subgraphs', () => {
     assert.ok(codesOf(result).includes('INVALID_FIELD_SHARING'), codesOf(result).join(', '));
   });
 
-  test('[graphql-t147] a type that is not a value, served next to the pair by two subgraphs, is refused', () => {
+  test('[graphql-t147] a type that is not a value, served next to the lookup by two subgraphs, is refused', () => {
     const result = composeServices([
       subgraph('catalog', CatalogStatsResolver),
       subgraph('rental', RentalStatsResolver),
@@ -377,7 +381,7 @@ describe('value types served by several subgraphs', () => {
     const messages = (result.errors ?? []).map((e) => e.message);
     assert.ok(codesOf(result).includes('INVALID_FIELD_SHARING'), messages.join('\n'));
     assert.ok(
-      messages.every((m) => !m.includes('BrandPair')),
+      messages.every((m) => !m.includes('BrandLookup')),
       messages.join('\n'),
     );
     assert.ok(

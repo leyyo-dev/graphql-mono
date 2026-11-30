@@ -197,9 +197,9 @@ const interfaceDef = builtin('leyyo.graphql.GraphqlInterface', () =>
 );
 
 /**
- * Makes the type of a DTO class a GraphQL interface in answers: `@GraphqlInterface() class PairDto`
- * gives `interface Pair`, and every output type whose class extends it implements it
- * (`type BrandPair implements Pair`), so a client selects the shared fields of any of them with
+ * Makes the type of a DTO class a GraphQL interface in answers: `@GraphqlInterface() class LookupDto`
+ * gives `interface Lookup`, and every output type whose class extends it implements it
+ * (`type BrandLookup implements Lookup`), so a client selects the shared fields of any of them with
  * one fragment. A field typed with the interface itself finds the type of a value by its class
  * (`instanceof`), else by its `__typename`. As an input the class is an ordinary input type.
  */
@@ -214,15 +214,15 @@ const valueTypeDef = builtin('leyyo.graphql.GraphqlValueType', () =>
   registry.define({
     fqn: 'leyyo.graphql.GraphqlValueType',
     targets: ['class'],
-    // The subclasses are values too: the pair types of every entity extend `PairDto`.
+    // The subclasses are values too: the lookup types of every entity extend `LookupDto`.
     inherit: 'inherit',
   }),
 );
 
 /**
  * Makes the type of a DTO class a value type: data without an identity of its own, which any
- * service may answer as it is (a pair, a paging block, an amount). The class and every class that
- * extends it, so `@GraphqlValueType() @GraphqlInterface() class PairDto` covers `BrandPair` and
+ * service may answer as it is (a lookup, a paging block, an amount). The class and every class that
+ * extends it, so `@GraphqlValueType() @GraphqlInterface() class LookupDto` covers `BrandLookup` and
  * every other implementer. Only a marker of the base: a package that reads it gives it its meaning,
  * e.g. `@leyyo/graphql-federation` prints `@shareable` on each such object type.
  */

@@ -97,7 +97,7 @@ params } }] }` (`leyyo.graphql.OperationInvalidError` 400, `leyyo.graphql.Mutati
 
 ## Breaking
 
-- Next release (after the current version): the 400, 405 and 415 refusals carry the error's
+- 2.0.2: the 400, 405 and 415 refusals carry the error's
   name (the FQN of its class, `leyyo.graphql.OperationInvalidError`; only a hidden 5xx is
   `leyyo.core.InternalError`), status and params in `extensions`, and their messages changed (`The request needs a
 query` is now `The query of the request must be a text`); tell them apart by

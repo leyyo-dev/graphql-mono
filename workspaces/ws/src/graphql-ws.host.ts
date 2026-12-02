@@ -1,14 +1,15 @@
-import { containerOf, Injectable, OnBootstrap, OnDrain } from '@leyyo/core';
+import { containerOf, Injectable, OnDrain, OnReady } from '@leyyo/core';
 import { graphqlEngine, resolverClasses } from '@leyyo/graphql';
+import { HttpServerHost } from '@leyyo/server';
 import { graphqlWs, type GraphqlWsEndpoint } from './graphql-ws.ts';
 
 /**
- * Puts the subscriptions endpoint into the lifecycle: at bootstrap, before `HttpServerHost` starts
- * the server, it builds the runtime of the `@GraphqlResolver` classes of the application it runs in
- * (those of its container) and takes the WebSocket upgrades
- * of `/graphql` when the schema has a subscription; it closes the connections when the
- * application drains. Add it next to `GraphqlHttpHost`; mount by hand (`graphqlWs.mount`) for
- * other options, without it.
+ * Puts the subscriptions endpoint into the lifecycle: when the application gets ready, after the
+ * bootstrap hooks attached the HTTP server and before `HttpServerHost` starts it, it builds the
+ * runtime of the `@GraphqlResolver` classes of the application it runs in (those of its
+ * container) and takes the WebSocket upgrades of `/graphql` when the schema has a subscription; it
+ * closes the connections when the application drains. Add it next to `GraphqlHttpHost`; mount by
+ * hand (`graphqlWs.mount`) for other options, without it.
  */
 @Injectable()
 export class GraphqlWsHost {
@@ -18,7 +19,7 @@ export class GraphqlWsHost {
    * Builds the runtime and takes the upgrades; nothing without a subscription.
    * @throws {DeveloperError} `leyyo.graphql.no-server` and the errors of `graphqlEngine.create`.
    */
-  @OnBootstrap()
+  @OnReady({ before: [HttpServerHost] })
   serve(): void {
     const container = containerOf(this);
     if (resolverClasses(container).length === 0) {

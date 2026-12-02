@@ -14,6 +14,7 @@ import {
   unionType,
   variants,
   type VariantDiscriminator,
+  type VariantValue,
   type AnyClass,
   type ContractNameScope,
   type ContractOwner,
@@ -633,7 +634,7 @@ class SchemaBuild {
       const record = value as Record<string, unknown>;
       const member =
         discriminator.by === 'field'
-          ? discriminator.members.get(record[discriminator.field] as string | number)
+          ? discriminator.members.get(record[discriminator.field] as VariantValue)
           : [...discriminator.keys].find(([k]) => k in record)?.[1];
       return types[members.findIndex((m) => m.node === member)]?.name;
     };

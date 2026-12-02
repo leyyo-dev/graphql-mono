@@ -101,6 +101,16 @@ and waits at most one second for the source's own `return()`: a source stopped i
 (not at a `yield`) ends only when that await settles, so one that ignores the signal never keeps
 the transport waiting, but its own clean-up runs only when its await settles.
 
+Each event runs in a fork of the operation's context, whenever and wherever the transport reads
+it: its resolvers, its output cast and its field rules (`@CanView`, `@DenyView`) see the
+subscriber's caller, tenant and language, and two subscribers never see each other's. Each event
+is a call of its own (`callRunner.run(..., { isForked: true })` of `@leyyo/core`), with
+call-scoped instances of its own, completed when the event is answered. The call-scoped
+instances of the subscription itself (a call-scoped resolver, what the method injected when it
+started) live as long as the stream: they are completed and released when it ends, before its
+last `next()` or `return()` settles. The later parts of `@defer` and `@stream` run in the
+operation's context too.
+
 ## Schema
 
 ```ts
@@ -121,7 +131,9 @@ an FQN is named by its class name, with the warning `leyyo.core.fqn.missing`.
 object types told apart by `variants` of `@leyyo/core` is a GraphQL union named after its members
 (`BikeOrPart`), or as `graphqlUnions.name('SearchResult', [BikeDto, PartDto])` names it; members
 told apart by `variants.define('__typename', undefined, { Bike: BikeDto, Part: PartDto })` are
-found by the `__typename` of a plain value.
+found by the `__typename` of a plain value. The field may hold a string, a number or a boolean
+(`{ ok: true; body } | { ok: false }` is `FoundOrMissing`, `ok: Boolean!`): a plain value is
+matched by the value as it is, so `ok: 'true'` names no member.
 
 `graphqlSdl.breakingChanges(sdl, schema)` compares an SDL with the schema of the code made from it
 (the breaking ones of `findSchemaChanges`, graphql-js), leaving out what the builder does on purpose (a resolver

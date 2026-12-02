@@ -61,6 +61,10 @@ its resolvers there; a resolver that is only imported is no longer served (witho
 mounted and `/graphql` answers 404). An application on the global container (`bootstrap` without
 `classes`) never notices.
 
+The host mounts when the application gets ready (`@OnReady`, before `HttpServerHost` starts the
+server), after every bootstrap hook: an application whose setup class attaches the HTTP server in
+its own `@OnBootstrap` needs no `before:` to order it.
+
 - `POST` for every operation, `GET` for queries only (a mutation is 405).
 - A `POST` sends its operation as `application/json` (a charset may follow). A form,
   `multipart/form-data` or `text/plain` body, which a browser sends to another site without a

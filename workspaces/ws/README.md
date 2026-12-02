@@ -57,7 +57,8 @@ graphqlWs.mount(runtime); // ws://.../orders-api/graphql
 Or let the lifecycle do it: add `GraphqlWsHost` next to `GraphqlHttpHost`; it builds the schema
 from the `@GraphqlResolver` classes of its application's container (as `GraphqlHttpHost` does),
 takes the upgrades of `/graphql` when the schema has a subscription and closes the connections
-when the application drains.
+when the application drains. Like `GraphqlHttpHost`, it mounts when the application gets ready,
+after the bootstrap hooks attached the HTTP server.
 
 - Every operation runs through `runtime.subscribe`: the app's middleware once when it starts, then
   the events of a `@GraphqlSubscription` until its iterable ends or the client completes it

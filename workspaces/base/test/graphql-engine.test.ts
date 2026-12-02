@@ -1190,6 +1190,152 @@ describe('subscriptions', () => {
   });
 });
 
+const TENANT = token<string>('engine_test.Tenant');
+
+class BadgeDto {
+  @Field('leyyo.core.Integer') n!: number;
+  @DenyView({ role: ['intern'] }) @Field('leyyo.core.PlainText | undefined') secret?: string;
+}
+setFqn(BadgeDto, 'engine_test.BadgeDto');
+
+@GraphqlResolver(BadgeDto)
+class BadgeResolver {
+  @GraphqlSubscription()
+  @Input(TickInput)
+  @Output(BadgeDto)
+  async *badges(input: TickInput): AsyncIterable<BadgeDto> {
+    for (let n = 1; n <= input.count; n++) {
+      await testTool.settle(5);
+      yield Object.assign(new BadgeDto(), { n, secret: `secret ${String(n)}` });
+    }
+  }
+
+  @GraphqlField()
+  @Output('leyyo.core.PlainText')
+  @NoInput()
+  seenBy(): string {
+    return `${asl.find(TENANT) ?? '-'}/${asl.find(USER) ?? '-'}`;
+  }
+}
+
+@GraphqlResolver()
+class CountedResolver {
+  @Inject(Tally) accessor tally!: Tally;
+
+  @GraphqlSubscription()
+  @Input(TickInput)
+  @Output(TickDto)
+  counted(input: TickInput): AsyncIterable<TickDto> {
+    // The operation's instance, read when the subscription starts, used by every event.
+    const tally = this.tally;
+    return (async function* (): AsyncIterable<TickDto> {
+      for (let n = 1; n <= input.count; n++) {
+        await Promise.resolve();
+        yield Object.assign(new TickDto(), {
+          n: tally.id,
+          label: tallyEvents.length === 0 ? 'open' : tallyEvents.join(' '),
+        });
+      }
+    })();
+  }
+}
+
+describe('the context of subscription events', () => {
+  const badgeRuntime = (): GraphqlRuntime =>
+    graphqlEngine.create({
+      resolvers: [BadgeResolver, TickResolver],
+      container: new Container({ classes: [BadgeResolver, TickResolver] }),
+    });
+  const as =
+    (tenant: string, user: string) =>
+    (ctx: HandlerContext): void => {
+      ctx.set(TENANT, tenant);
+      ctx.set(USER, user);
+      ctx.set(ROLES, ['intern']);
+    };
+  const query = (count: number): string =>
+    `subscription { badges(count: ${String(count)}) { n secret seenBy } }`;
+
+  beforeEach(() => {
+    fieldGuard.use(fieldAccess);
+  });
+
+  afterEach(() => {
+    fieldGuard.$testReset();
+    tallyEvents.length = 0;
+  });
+
+  test('[graphql-t230] an event runs in a fork of the operation: its resolvers see the tenant and the caller, a denied field stays null', async () => {
+    const events = await badgeRuntime().subscribe({ query: query(2) }, as('t1', 'ada'));
+    const got: unknown[] = [];
+    // Read outside any context, as a transport reads them.
+    for await (const event of events as AsyncIterable<{ data?: unknown; errors?: unknown }>) {
+      assert.equal(event.errors, undefined);
+      got.push(event.data);
+    }
+    testMatch.same(got, [
+      { badges: { n: 1, secret: null, seenBy: 't1/ada' } },
+      { badges: { n: 2, secret: null, seenBy: 't1/ada' } },
+    ]);
+  });
+
+  test('[graphql-t231] two subscribers of different tenants, read in turns, never see the context of the other', async () => {
+    const runtime = badgeRuntime();
+    const first = (await runtime.subscribe(
+      { query: query(3) },
+      as('t1', 'ada'),
+    )) as AsyncIterableIterator<{ data?: { badges: { seenBy: string } } }>;
+    const second = (await runtime.subscribe(
+      { query: query(3) },
+      as('t2', 'bob'),
+    )) as AsyncIterableIterator<{ data?: { badges: { seenBy: string } } }>;
+    const seenBy = (step: IteratorResult<{ data?: { badges: { seenBy: string } } }>): string =>
+      step.done === true ? 'none' : (step.value.data?.badges.seenBy ?? 'none');
+    const seen: string[] = [];
+    for (let round = 0; round < 3; round++) {
+      const [a, b] = await Promise.all([first.next(), second.next()]);
+      seen.push(seenBy(a), seenBy(b));
+    }
+    testMatch.same(seen, ['t1/ada', 't2/bob', 't1/ada', 't2/bob', 't1/ada', 't2/bob']);
+    assert.equal((await first.next()).done, true);
+    await second.return?.();
+    assert.equal(asl.find(TENANT), undefined);
+  });
+
+  test('[graphql-t232] the call-scoped instances of a subscription live until its stream ends, released before the last next() or return() settles', async () => {
+    const runtime = graphqlEngine.create({
+      resolvers: [CountedResolver, TickResolver],
+      container: new Container({ classes: [CountedResolver, TickResolver, Tally] }),
+    });
+    const read = (count: number): Promise<AsyncIterableIterator<{ data?: unknown }>> =>
+      runtime.subscribe({
+        query: `subscription { counted(count: ${String(count)}) { n label } }`,
+      }) as Promise<AsyncIterableIterator<{ data?: unknown }>>;
+    const ended = await read(2);
+    const labels: unknown[] = [];
+    for await (const event of ended) {
+      labels.push(event.data);
+    }
+    const [id] = (labels as { counted: { n: number } }[]).map((i) => i.counted.n);
+    // No event saw its instance completed or released: it lived through the stream.
+    testMatch.same(labels, [
+      { counted: { n: id, label: 'open' } },
+      { counted: { n: id, label: 'open' } },
+    ]);
+    testMatch.same(tallyEvents, [`complete ${String(id)}`, `release ${String(id)}`]);
+    tallyEvents.length = 0;
+    const left = await read(5);
+    const firstEvent = await left.next();
+    testMatch.like(firstEvent.value, { data: { counted: { label: 'open' } } });
+    assert.equal(tallyEvents.length, 0);
+    await left.return?.();
+    testMatch.same(tallyEvents, [
+      testMatch.text(/^complete \d+$/),
+      testMatch.text(/^release \d+$/),
+    ]);
+  });
+});
+
 describe('@defer and @stream', () => {
   const tickRuntime = (): GraphqlRuntime =>
     graphqlEngine.create({

@@ -673,6 +673,70 @@ describe('unions', () => {
   });
 });
 
+describe('unions told apart by a boolean', () => {
+  test('[graphql-t226] a union told apart by a boolean field is a GraphQL union; each member resolves', () => {
+    class FoundDto {
+      @Field('true') ok = true as const;
+      @Field('string') body!: string;
+    }
+    setFqn(FoundDto, 'lookup.Found');
+    class MissingDto {
+      @Field('false') ok = false as const;
+    }
+    setFqn(MissingDto, 'lookup.Missing');
+    class LookupDto {
+      @Field('lookup.Found | lookup.Missing') result!: FoundDto | MissingDto;
+    }
+    setFqn(LookupDto, 'lookup.Lookup');
+
+    @GraphqlResolver()
+    class LookupResolver {
+      @GraphqlQuery() @Output(LookupDto) lookup(): undefined {
+        return undefined;
+      }
+    }
+
+    const schema = schemaBuilder.build([LookupResolver]);
+    const text = printSchema(schema);
+    assert.ok(text.includes('union FoundOrMissing = Found | Missing'));
+    assert.ok(text.includes('result: FoundOrMissing!'));
+    assert.ok(text.includes('ok: Boolean!'));
+    const union = schema.getType('FoundOrMissing') as GraphQLUnionType;
+    const resolve = (value: unknown): unknown =>
+      union.resolveType?.(value, undefined, undefined as never, union);
+    assert.equal(resolve(Object.assign(new FoundDto(), { body: 'b' })), 'Found');
+    assert.equal(resolve(new MissingDto()), 'Missing');
+  });
+
+  test('[graphql-t227] a plain object with ok: true or ok: false resolves by the value as it is', () => {
+    class PaidDto {
+      @Field('true') ok = true as const;
+      @Field('string') receipt!: string;
+    }
+    setFqn(PaidDto, 'pay.Paid');
+    class DeclinedDto {
+      @Field('false') ok = false as const;
+    }
+    setFqn(DeclinedDto, 'pay.Declined');
+
+    @GraphqlResolver()
+    class PayResolver {
+      @GraphqlQuery() @Output('pay.Paid | pay.Declined') pay(): undefined {
+        return undefined;
+      }
+    }
+
+    const schema = schemaBuilder.build([PayResolver]);
+    const union = schema.getType('PaidOrDeclined') as GraphQLUnionType;
+    const resolve = (value: unknown): unknown =>
+      union.resolveType?.(value, undefined, undefined as never, union);
+    assert.equal(resolve({ ok: true, receipt: 'r' }), 'Paid');
+    assert.equal(resolve({ ok: false }), 'Declined');
+    // A text names no member: the input matches the value as it is.
+    assert.equal(resolve({ ok: 'true' }), undefined);
+  });
+});
+
 describe('scalars from formats', () => {
   // Velo: an e-bike of the rental fleet and the branch ledger it is booked in.
   defineValidator({

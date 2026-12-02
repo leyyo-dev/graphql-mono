@@ -94,7 +94,9 @@ order the builder met the types and hid the clash.
   `graphqlWs`, on the headers of the upgrade.
 - `GraphqlHttpHost` (next to `HttpServerHost` in the container) mounts the runtime of the
   `@GraphqlResolver` classes of its application's container (`containerOf(this)`) at `/graphql`
-  at bootstrap, before the server starts, as `OpenApiHost` of leyyo/doc-mono does; nothing
+  when the application gets ready (`@OnReady({ before: [HttpServerHost] })`, as `WebHost` of
+  leyyo/app-mono does), after every bootstrap hook, so a setup class that attaches the server in
+  its own `@OnBootstrap` needs no order (graphql-228), and before the server starts; nothing
   without resolvers, `leyyo.graphql.no-server` without a server. `GraphqlWsHost` builds its
   runtime the same way. `graphqlEngine.create({ container })` without `resolvers` takes those of
   `container` (`resolverClasses(container)`), the global container by default, which sees every
@@ -198,6 +200,14 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   The app's other middleware still runs, `ReadCaller` of `@leyyo/security` among it: a public
   operation that carries credentials still reads its caller, so the field rules (`@CanView`) see
   its roles (graphql-210, 2026-11-26; `docs/design.md` of leyyo/security-mono).
+- The events of a subscription are read by the transport later, outside the operation's
+  context; each runs in a fork of it, bound when the subscription starts (`asl.bind`), as a call
+  of its own (`callRunner.run(CONTEXT, next, { isForked: true })`): the caller, the tenant and the
+  language of the subscriber hold for its resolvers and its field rules, and each event has
+  call-scoped instances of its own. The operation's call stays open until the stream ends, so the
+  call-scoped instances of the subscription body live as long as it; `complete`/`release` run
+  before the last `next()` or `return()` settles (common-1594, 13b-19 and 13b-20, 2026-12-02).
+  The later parts of `@defer` / `@stream` are bound to the operation's context, without a fork.
 - A field resolver reads its parent with `graphqlEngine.parentOf(ctx)`: what the parent's
   resolver sent, as plain data. It is kept per call (a `WeakMap` of the handler context), never in
   the shared context, so sibling fields running at once never see each other's parent.

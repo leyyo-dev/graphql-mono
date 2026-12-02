@@ -41,7 +41,8 @@ export class OrderResolver {
 
 - One DTO serves REST, GraphQL and the OpenAPI document; a rule changed once changes everywhere.
 - `GraphqlHttpHost` next to `HttpServerHost` mounts the `@GraphqlResolver` classes of the
-  application (those of its container) at `/graphql` at bootstrap; there is no module to
+  application (those of its container) at `/graphql` when the application gets ready, after the
+  bootstrap hooks attached the server; there is no module to
   configure, and a test application with its own `classes` serves only its resolvers.
 - Lists follow the same paging contract as REST (`PageQuery`, `HttpList` give
   `limit`, `offset` and `{ items, pagination }`).

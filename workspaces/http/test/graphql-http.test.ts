@@ -12,11 +12,13 @@ import {
   DeveloperError,
   errorTexts,
   Field,
+  Injectable,
   Input,
   languagePolicy,
   MapErrorTextSource,
   NoInput,
   NotFoundError,
+  OnBootstrap,
   Output,
   PipelineSettings,
   provider,
@@ -277,6 +279,33 @@ describe('lifecycle', () => {
       body: { query: '{ hello }' },
     });
     assert.equal(reply.status, 404);
+    await lifecycle.stop();
+  });
+
+  test('[graphql-t233] mounts after a setup class of the application attached the server in its bootstrap', async () => {
+    let memory: MemoryHttpProvider | undefined;
+    @Injectable()
+    class NoteSetup {
+      @OnBootstrap()
+      attach(): void {
+        memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+      }
+    }
+    // The setup comes last and says nothing about the order.
+    const lifecycle = testTool.lifecycle([
+      HttpServerHost,
+      GraphqlHttpHost,
+      NoteResolver,
+      NoteSetup,
+    ]);
+    await lifecycle.start();
+    assert.ok(memory !== undefined);
+    const reply = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello }' },
+    });
+    testMatch.same(bodyOf(reply), { data: { hello: 'hi' } });
     await lifecycle.stop();
   });
 

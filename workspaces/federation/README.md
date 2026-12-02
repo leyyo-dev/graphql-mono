@@ -89,7 +89,7 @@ graphqlFederation.enable(); // before the application starts
 ```
 
 `enable()` adds a schema extension to `graphqlEngine` (`graphqlEngine.extend`), so every runtime
-made afterwards, also the one `GraphqlHttpHost` makes at bootstrap, answers:
+made afterwards, also the one `GraphqlHttpHost` makes when the application gets ready, answers:
 
 - `_service { sdl }`: the subgraph's SDL with `extend schema @link(url:
 "https://specs.apollo.dev/federation/v2.5", import: [...])` and the federation directives;

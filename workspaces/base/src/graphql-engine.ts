@@ -316,6 +316,74 @@ function stoppable(
   };
 }
 
+/**
+ * An iterable whose `next()` runs as `wrap` makes it (bound to a context, in a call of its own);
+ * its `return()` runs bound to the context it was made in, so the source's `finally` sees it too.
+ */
+function boundTo(
+  source: AsyncIterable<GraphqlPayload>,
+  wrap: (
+    next: () => Promise<IteratorResult<GraphqlPayload>>,
+  ) => () => Promise<IteratorResult<GraphqlPayload>>,
+): AsyncIterable<GraphqlPayload> {
+  const iterator = source[Symbol.asyncIterator]();
+  const next = wrap(() => iterator.next());
+  const back = iterator.return?.bind(iterator);
+  const stepped: AsyncIterator<GraphqlPayload> = {
+    next,
+    ...(back === undefined ? {} : { return: asl.bind(() => back()) }),
+  };
+  return {
+    [Symbol.asyncIterator]() {
+      return stepped;
+    },
+  };
+}
+
+/**
+ * The payloads of an operation whose call stays open until they end: the end of the source (its
+ * last `next()`, an error) or `return()` calls `end` and waits for `closed()`, the call's
+ * `complete`/`release`, before it settles.
+ */
+function lasting(
+  source: AsyncIterable<GraphqlPayload>,
+  end: () => void,
+  closed: () => Promise<unknown>,
+): AsyncIterableIterator<GraphqlPayload> {
+  const iterator = source[Symbol.asyncIterator]();
+  const done: IteratorReturnResult<undefined> = { done: true, value: undefined };
+  const close = async (): Promise<void> => {
+    end();
+    await closed();
+  };
+  return {
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    async next() {
+      let step: IteratorResult<GraphqlPayload>;
+      try {
+        step = await iterator.next();
+      } catch (e) {
+        await close();
+        throw e;
+      }
+      if (step.done === true) {
+        await close();
+      }
+      return step;
+    },
+    async return() {
+      try {
+        await iterator.return?.();
+      } finally {
+        await close();
+      }
+      return done;
+    },
+  };
+}
+
 /** The error a resolver threw, out of the `GraphQLError`s GraphQL wraps around it. */
 function causeOf(e: unknown): unknown {
   let error = e;
@@ -444,8 +512,36 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     prepare?: (ctx: HandlerContext) => void,
     locals: readonly GraphqlLocal[] = [],
   ): Promise<AsyncIterable<GraphqlPayload> | ExecutionResult> {
-    return callRunner.run(CONTEXT, () => this._operation(request, prepare, locals, true), {
-      failureOf: (result) => (isAsyncIterable(result) ? undefined : this._failureOf(result)),
+    // An answer in parts keeps the operation's call open until its last part: the call-scoped
+    // instances of the subscription body (its resolver, what it injected) live as long as the
+    // stream, and their `complete`/`release` run before its last `next()` or `return()` settles.
+    return new Promise((resolve, reject) => {
+      let end: () => void = () => undefined;
+      const ended = new Promise<void>((done) => {
+        end = done;
+      });
+      let closed: Promise<unknown> = Promise.resolve();
+      const call = callRunner.run(
+        CONTEXT,
+        async () => {
+          const result = await this._operation(request, prepare, locals, true);
+          if (isAsyncIterable(result)) {
+            resolve(lasting(result, end, () => closed));
+            await ended;
+          }
+          return result;
+        },
+        { failureOf: (result) => (isAsyncIterable(result) ? undefined : this._failureOf(result)) },
+      );
+      closed = call.then(
+        () => undefined,
+        () => undefined,
+      );
+      call.then((result) => {
+        if (!isAsyncIterable(result)) {
+          resolve(result);
+        }
+      }, reject);
     });
   }
 
@@ -523,7 +619,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         // Bound now: the transport reads the events later, outside the operation's context.
         return stoppable(
           endedOnError(
-            subscribed,
+            this._eventsInForks(subscribed),
             asl.bind((e: unknown) => this._refused(causeOf(e), ctx)),
           ),
           stop,
@@ -535,7 +631,13 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
         return result;
       }
       if (isSubscribing) {
-        return stoppable(payloadsOf(result.initialResult, result.subsequentResults), stop);
+        // The later parts run their deferred fields in the operation's context and call.
+        return stoppable(
+          boundTo(payloadsOf(result.initialResult, result.subsequentResults), (next) =>
+            asl.bind(next),
+          ),
+          stop,
+        );
       }
       // A transport that answers once cannot send the later parts: they are stopped.
       await result.subsequentResults.return();
@@ -589,6 +691,24 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       this._measure(ctx);
       tracing.end(span, failure);
     }
+  }
+
+  /**
+   * The events of a subscription, each in a fork of the operation's context (bound now, read
+   * later by the transport): its caller, tenant and language hold for the event's resolvers and
+   * its output, and each event is a call with call-scoped instances of its own (`isForked`), so
+   * two events, and two subscribers, never share one.
+   */
+  private _eventsInForks(source: AsyncIterable<GraphqlPayload>): AsyncIterable<GraphqlPayload> {
+    return boundTo(source, (next) =>
+      asl.bind(() =>
+        callRunner.run(CONTEXT, next, {
+          isForked: true,
+          failureOf: (step) =>
+            step.done === true ? undefined : this._failureOf(step.value as ExecutionResult),
+        }),
+      ),
+    );
   }
 
   /** The answer of an operation refused by a limit before anything ran: its error, no `data`. */

@@ -28,9 +28,11 @@ import {
   NoInput,
   NotFoundError,
   Output,
+  Pii,
   PipelineSettings,
   registry,
   ROLES,
+  Secret,
   setFqn,
   testResets,
   Timeout,
@@ -1480,6 +1482,153 @@ describe('field rules of @leyyo/security', () => {
         ].join('\n'),
       ),
     );
+  });
+});
+
+class PayslipDto {
+  @Field('leyyo.core.PlainText') name!: string;
+  @Pii() @Field('leyyo.core.Email') email!: string;
+  @Secret() @Field('leyyo.core.PlainText') iban!: string;
+  @CanView({ role: ['hr'] }) @Field('leyyo.core.Integer | undefined') salary?: number;
+  @CanView({ role: ['hr'] }) @Field('leyyo.core.Integer | undefined') bonus?: number;
+}
+setFqn(PayslipDto, 'engine_test.PayslipDto');
+
+/** A payslip as the service holds it: a property its DTO does not declare rides along. */
+const payslip = (): PayslipDto =>
+  Object.assign(new PayslipDto(), {
+    name: 'ada',
+    email: 'ada@velo.example',
+    iban: 'TR330006100519786457841326',
+    salary: 100,
+    internalNote: 'not for the wire',
+  });
+
+const payslipCalls: string[] = [];
+
+@GraphqlResolver(PayslipDto)
+class PayslipResolver {
+  @GraphqlQuery()
+  @Output(PayslipDto)
+  @NoInput()
+  payslip(): PayslipDto {
+    return payslip();
+  }
+
+  @GraphqlSubscription()
+  @Input(TickInput)
+  @Output(PayslipDto)
+  async *payslips(input: TickInput): AsyncIterable<PayslipDto> {
+    for (let n = 1; n <= input.count; n++) {
+      await Promise.resolve();
+      yield payslip();
+    }
+  }
+
+  @GraphqlField()
+  @Output('leyyo.core.Integer')
+  @NoInput()
+  bonus(_input: undefined, ctx: HandlerContext): number {
+    const parent = graphqlEngine.parentOf(ctx) as PayslipDto;
+    payslipCalls.push(`bonus ${parent.name}`);
+    return (parent.salary ?? 0) / 10;
+  }
+
+  @GraphqlField()
+  @Output('leyyo.core.PlainText')
+  @NoInput()
+  parentKeys(_input: undefined, ctx: HandlerContext): string {
+    const parent = graphqlEngine.parentOf(ctx) as Record<string, unknown>;
+    const keys = ['internalNote', 'iban', 'salary'].filter((key) => key in parent);
+    return `on parent: ${keys.length === 0 ? 'none' : keys.join(',')}`;
+  }
+}
+
+describe('field rules on subscription events', () => {
+  const payslipRuntime = (): GraphqlRuntime =>
+    graphqlEngine.create({
+      resolvers: [PayslipResolver],
+      container: new Container({ classes: [PayslipResolver] }),
+    });
+  const fields = '{ name email salary bonus parentKeys }';
+  /** The data of every event of a subscription, read outside any context as a transport does. */
+  const eventsOf = async (
+    runtime: GraphqlRuntime,
+    roles: readonly string[],
+  ): Promise<unknown[]> => {
+    const events = await runtime.subscribe(
+      { query: `subscription { payslips(count: 2) ${fields} }` },
+      (ctx) => {
+        ctx.set(ROLES, [...roles]);
+      },
+    );
+    const got: unknown[] = [];
+    for await (const event of events as AsyncIterable<{ data?: unknown; errors?: unknown }>) {
+      assert.equal(event.errors, undefined);
+      got.push((event.data as { payslips: unknown }).payslips);
+    }
+    return got;
+  };
+  const answerOf = async (runtime: GraphqlRuntime, roles: readonly string[]): Promise<unknown> => {
+    const result = await runtime.execute({ query: `{ payslip ${fields} }` }, (ctx) => {
+      ctx.set(ROLES, [...roles]);
+    });
+    assert.equal(result.errors, undefined);
+    return (result.data as { payslip: unknown }).payslip;
+  };
+
+  beforeEach(() => {
+    fieldGuard.use(fieldAccess);
+    payslipCalls.length = 0;
+  });
+
+  afterEach(() => {
+    fieldGuard.$testReset();
+  });
+
+  test('[graphql-t236] an event hides the fields its caller may not see and never runs their field resolvers, as the answer of a query does', async () => {
+    const runtime = payslipRuntime();
+    const hidden = {
+      name: 'ada',
+      email: 'ada@velo.example',
+      salary: null,
+      bonus: null,
+      parentKeys: 'on parent: none',
+    };
+    testMatch.same(await eventsOf(runtime, ['intern']), [hidden, hidden]);
+    testMatch.same(await answerOf(runtime, ['intern']), hidden);
+    testMatch.same(payslipCalls, []);
+  });
+
+  test('[graphql-t237] an event shows a caller who may see them the fields and their field resolvers, as the answer of a query does', async () => {
+    const runtime = payslipRuntime();
+    const shown = {
+      name: 'ada',
+      email: 'ada@velo.example',
+      salary: 100,
+      bonus: 10,
+      parentKeys: 'on parent: salary',
+    };
+    testMatch.same(await eventsOf(runtime, ['hr']), [shown, shown]);
+    testMatch.same(await answerOf(runtime, ['hr']), shown);
+    testMatch.same(payslipCalls, ['bonus ada', 'bonus ada', 'bonus ada']);
+  });
+
+  test('[graphql-t238] a @Secret field is in no output type and never reaches an event; a @Pii field is sent as it is, as in an HTTP answer', async () => {
+    const runtime = payslipRuntime();
+    const text = printSchema(runtime.schema);
+    assert.ok(text.includes('type Payslip {'));
+    assert.equal(/^\s+iban:/m.test(text), false);
+    const refused = await runtime.subscribe(
+      { query: 'subscription { payslips(count: 1) { iban } }' },
+      (ctx) => {
+        ctx.set(ROLES, ['hr']);
+      },
+    );
+    assert.equal(Symbol.asyncIterator in refused, false);
+    assert.ok(((refused as { errors?: readonly unknown[] }).errors?.length ?? 0) > 0);
+    const [event] = await eventsOf(runtime, ['hr']);
+    testMatch.like(event, { email: 'ada@velo.example' });
   });
 });
 

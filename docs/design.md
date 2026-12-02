@@ -36,7 +36,9 @@ order the builder met the types and hid the clash.
    (2026-11-14) never runs for a caller who may not see that field and is `null` (a batch field is
    left out of the batch); otherwise a resolver would give what the output pipeline hides. Not a
    type per view: a view picked at run time would have fields its type lacks, and two types of one
-   DTO share no fragments or field resolvers.
+   DTO share no fragments or field resolvers. A field that never leaves for any caller is in no
+   output type: `@Exclude`, and `@Secret` (2026-12-02, common-1598: it was a field of the type
+   before, always `null`, and a non-null one failed the operation).
 6. `Map`, `Record`, `object`, `unknown` and unions of several types are the `JSON` scalar.
 7. Arguments: the fields of the `@Input` DTO are the arguments of the field
    (`orders(status: RunStatus, limit: Int)`); nested objects are input types. An input that is

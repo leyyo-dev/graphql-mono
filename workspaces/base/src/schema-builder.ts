@@ -109,6 +109,9 @@ export function originOf(element: {
   return typeof origin === 'object' && origin !== null ? origin : undefined;
 }
 
+/** The FQN of `@Secret` of `@leyyo/core`; its pipe is known by name, as the output pipeline knows it. */
+const SECRET = 'leyyo.core.Secret';
+
 /** Which side a type describes: arguments are input types, results output types. */
 type Direction = 'input' | 'output';
 
@@ -896,8 +899,8 @@ class SchemaBuild {
     return {
       ...Object.fromEntries(
         this._specsOf(cls, node.args)
-          // Never sent out (`@Exclude`), so never in an output type.
-          .filter(({ spec }) => !spec.exclude)
+          // Never sent out (`@Exclude`, `@Secret`), so never in an output type.
+          .filter(({ spec }) => this._isSent(spec))
           .map(({ spec, node: field }) => {
             const json = this._jsonOf(cls, node, 'output', spec.name);
             const type = this._wireType(this._type(field, 'output'), json, field, spec);
@@ -957,6 +960,18 @@ class SchemaBuild {
         ? (value as Record<string, unknown>)['__typename']
         : undefined;
     return typeof named === 'string' ? named : undefined;
+  }
+
+  /**
+   * Whether a field ever leaves in an answer: the output pipeline of `@leyyo/core` drops an
+   * `@Exclude` field and an `@Secret` one (read from input only, `writeOnly` in the OpenAPI
+   * document) for every caller, so neither is a field of an output type; selecting it is a
+   * validation error, not a `null` (or an error for a non-null field) at run time.
+   */
+  private _isSent(spec: FieldSpec): boolean {
+    return (
+      !spec.exclude && spec.pipes.get('log')?.some((pipe) => pipe.spec.fqn === SECRET) !== true
+    );
   }
 
   /**

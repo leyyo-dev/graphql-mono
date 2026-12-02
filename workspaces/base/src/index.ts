@@ -1,4 +1,5 @@
 import './guard.ts';
+import './graphql-host-check.ts';
 
 export { graphqlCall, type GraphqlCallFields } from './graphql-call.ctx.ts';
 export { GraphqlConfig } from './config/graphql.config.ts';

@@ -104,6 +104,14 @@ order the builder met the types and hid the clash.
   `container` (`resolverClasses(container)`), the global container by default, which sees every
   registered one. So a test application with its own `classes` serves only the resolvers it
   lists, as the HTTP server, the broker listeners and the scheduler do (common-156).
+- Only an import loads a host package (`import '@leyyo/graphql-http';` in `src/main.ts`, or
+  `leyyo add @leyyo/graphql-http`); since graphql-228 no setup class imports `GraphqlHttpHost`. An
+  application whose container sees `@GraphqlResolver` classes while neither `@leyyo/graphql-http`
+  nor `@leyyo/graphql-ws` is loaded is warned of at start (graphql-235): the developer warning
+  `leyyo.graphql.host.missing`, logged once after the bootstrap hooks (a lifecycle extension of
+  `@leyyo/graphql`), names the package and the import. A warning, not a failure: a library may
+  register resolvers for an application that serves them elsewhere. `leyyo doctor` reports the
+  same from the source.
 - The routes go through `httpServer.addRoute` (leyyo/server-mono 4.1.28): on the provider and
   in the router of `httpServer`, so `httpServer.dispatch` (the service's own bulk,
   `@leyyo/app-bulk`) answers them like a controller's route. The gateway's bulk sends its

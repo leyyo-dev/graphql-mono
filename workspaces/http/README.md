@@ -65,6 +65,11 @@ The host mounts when the application gets ready (`@OnReady`, before `HttpServerH
 server), after every bootstrap hook: an application whose setup class attaches the HTTP server in
 its own `@OnBootstrap` needs no `before:` to order it.
 
+Nothing loads this package unless the application imports it: write `import '@leyyo/graphql-http';`
+in `src/main.ts` (`leyyo add @leyyo/graphql-http` does). An application with `@GraphqlResolver` classes
+that loads neither this package nor `@leyyo/graphql-ws` is warned of at start
+(`leyyo.graphql.host.missing`), and `leyyo doctor` reports it from the source.
+
 - `POST` for every operation, `GET` for queries only (a mutation is 405).
 - A `POST` sends its operation as `application/json` (a charset may follow). A form,
   `multipart/form-data` or `text/plain` body, which a browser sends to another site without a

@@ -32,15 +32,22 @@ import { veloBrands, veloFqns } from '@leyyo/test-velo';
 // last rider, a person of the people subgraph.
 
 class BikeDto {
-  @Field('string') id!: string;
-  @Field('string') model!: string;
-  @GraphqlShareable() @Field('leyyo.core.Integer') weightGrams!: number;
-  @GraphqlInaccessible() @Field('string') supplierNote!: string;
+  @Field('string')
+  id!: string;
+  @Field('string')
+  model!: string;
+  @GraphqlShareable()
+  @Field('leyyo.core.Integer')
+  weightGrams!: number;
+  @GraphqlInaccessible()
+  @Field('string')
+  supplierNote!: string;
 }
 setFqn(BikeDto, veloFqns.bike);
 
 class BikeKeyDto {
-  @Field('string') id!: string;
+  @Field('string')
+  id!: string;
 }
 setFqn(BikeKeyDto, 'velo.catalog.BikeKey');
 
@@ -63,14 +70,19 @@ class CatalogResolver {
 
 @GraphqlKey('id', { resolvable: false })
 class RiderDto {
-  @Field('string') id!: string;
+  @Field('string')
+  id!: string;
 }
 setFqn(RiderDto, 'velo.rental.Person');
 
 class RentalBikeDto {
-  @Field('string') id!: string;
-  @GraphqlExternal() @Field('leyyo.core.Integer') weightGrams!: number;
-  @Field('velo.rental.Person | undefined') lastRider?: RiderDto;
+  @Field('string')
+  id!: string;
+  @GraphqlExternal()
+  @Field('leyyo.core.Integer')
+  weightGrams!: number;
+  @Field('velo.rental.Person | undefined')
+  lastRider?: RiderDto;
 }
 setFqn(RentalBikeDto, 'velo.rental.Bike');
 
@@ -100,13 +112,16 @@ class RentalResolver {
 }
 
 class PersonDto {
-  @Field('string') id!: string;
-  @Field('string') givenName!: string;
+  @Field('string')
+  id!: string;
+  @Field('string')
+  givenName!: string;
 }
 setFqn(PersonDto, veloFqns.person);
 
 class PersonKeyDto {
-  @Field('string') id!: string;
+  @Field('string')
+  id!: string;
 }
 setFqn(PersonKeyDto, 'velo.people.PersonKey');
 
@@ -188,13 +203,16 @@ describe('composition of Apollo Federation 2', () => {
 @GraphqlValueType()
 @GraphqlInterface()
 class LookupDto {
-  @Field('string') id!: string;
-  @Field('string') name!: string;
+  @Field('string')
+  id!: string;
+  @Field('string')
+  name!: string;
 }
 setFqn(LookupDto, 'velo.common.LookupDto');
 
 class BrandLookupDto extends LookupDto {
-  @Field('string | undefined') country?: string;
+  @Field('string | undefined')
+  country?: string;
 }
 setFqn(BrandLookupDto, 'velo.catalog.BrandLookup');
 
@@ -210,7 +228,8 @@ const brandLookupOf = (id: string): BrandLookupDto | undefined => {
 };
 
 class IdDto {
-  @Field('string') id!: string;
+  @Field('string')
+  id!: string;
 }
 setFqn(IdDto, 'velo.common.Id');
 
@@ -232,8 +251,10 @@ class BrandResolver {
 }
 
 class FleetBikeDto {
-  @Field('string') id!: string;
-  @Field('velo.catalog.BrandLookup') brand!: BrandLookupDto;
+  @Field('string')
+  id!: string;
+  @Field('velo.catalog.BrandLookup')
+  brand!: BrandLookupDto;
 }
 setFqn(FleetBikeDto, 'velo.rental.FleetBike');
 
@@ -258,8 +279,10 @@ class RentalBikeResolver {
 // names (`Lookup`, `BrandLookup`), served by two subgraphs.
 @GraphqlInterface()
 class PlainLookupDto {
-  @Field('string') id!: string;
-  @Field('string') name!: string;
+  @Field('string')
+  id!: string;
+  @Field('string')
+  name!: string;
 }
 setFqn(PlainLookupDto, 'velo.plain.LookupDto');
 
@@ -277,8 +300,10 @@ class PlainBrandResolver {
 }
 
 class PlainRentalBikeDto {
-  @Field('string') id!: string;
-  @Field('velo.plain.BrandLookup') brand!: PlainBrandLookupDto;
+  @Field('string')
+  id!: string;
+  @Field('velo.plain.BrandLookup')
+  brand!: PlainBrandLookupDto;
 }
 setFqn(PlainRentalBikeDto, 'velo.plain.RentalBike');
 
@@ -294,8 +319,10 @@ class PlainRentalBikeResolver {
 
 // A type that is neither a value nor an entity, served by two subgraphs next to the lookup.
 class BrandStatsDto {
-  @Field('string') brand!: string;
-  @Field('leyyo.core.Integer') rentals!: number;
+  @Field('string')
+  brand!: string;
+  @Field('leyyo.core.Integer')
+  rentals!: number;
 }
 setFqn(BrandStatsDto, 'velo.rental.BrandStats');
 

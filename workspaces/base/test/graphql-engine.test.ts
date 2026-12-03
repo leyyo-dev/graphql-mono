@@ -106,17 +106,23 @@ const inputCheckDef = defineCheck({
 inputCheckDef.setCallback(() => true);
 
 class TaskDto {
-  @Field('leyyo.core.Integer') id!: number;
-  @Field('engine_test.TaskStatus') status!: TaskStatus;
-  @Field('date') dueAt!: Date;
+  @Field('leyyo.core.Integer')
+  id!: number;
+  @Field('engine_test.TaskStatus')
+  status!: TaskStatus;
+  @Field('date')
+  dueAt!: Date;
 }
 setFqn(TaskDto, 'engine_test.TaskDto');
 
 const MemoView = defineView('engine_test.MemoView', 'admin');
 
 class MemoDto {
-  @Field('string') title!: string;
-  @Expose(MemoView, 'admin') @Field('string') audit!: string;
+  @Field('string')
+  title!: string;
+  @Expose(MemoView, 'admin')
+  @Field('string')
+  audit!: string;
 }
 setFqn(MemoDto, 'engine_test.MemoDto');
 
@@ -136,12 +142,14 @@ class MemoResolver {
 }
 
 class ProjectDto {
-  @Field('leyyo.core.Integer') id!: number;
+  @Field('leyyo.core.Integer')
+  id!: number;
 }
 setFqn(ProjectDto, 'engine_test.ProjectDto');
 
 class PrefixDto {
-  @Field('string') prefix!: string;
+  @Field('string')
+  prefix!: string;
 }
 setFqn(PrefixDto, 'engine_test.PrefixDto');
 
@@ -245,7 +253,8 @@ class ProjectResolver {
 }
 
 class TaskIdDto {
-  @Field('leyyo.core.Integer') id!: number;
+  @Field('leyyo.core.Integer')
+  id!: number;
 }
 setFqn(TaskIdDto, 'engine_test.TaskIdDto');
 
@@ -337,7 +346,8 @@ class TaskResolver {
 }
 
 class ShopDto {
-  @Field('leyyo.core.Integer') id!: number;
+  @Field('leyyo.core.Integer')
+  id!: number;
 }
 setFqn(ShopDto, 'engine_test.ShopDto');
 
@@ -832,7 +842,8 @@ class Tally implements CallScoped {
 
 @GraphqlResolver()
 class TallyResolver {
-  @Inject(Tally) accessor tally!: Tally;
+  @Inject(Tally)
+  accessor tally!: Tally;
 
   @GraphqlQuery()
   @Output('leyyo.core.Integer')
@@ -949,13 +960,16 @@ describe('traces of an operation', () => {
 });
 
 class TickDto {
-  @Field('leyyo.core.Integer') n!: number;
-  @Field('leyyo.core.PlainText') label!: string;
+  @Field('leyyo.core.Integer')
+  n!: number;
+  @Field('leyyo.core.PlainText')
+  label!: string;
 }
 setFqn(TickDto, 'engine_test.TickDto');
 
 class TickInput {
-  @Field('leyyo.core.Integer') count!: number;
+  @Field('leyyo.core.Integer')
+  count!: number;
 }
 setFqn(TickInput, 'engine_test.TickInput');
 
@@ -1195,8 +1209,11 @@ describe('subscriptions', () => {
 const TENANT = token<string>('engine_test.Tenant');
 
 class BadgeDto {
-  @Field('leyyo.core.Integer') n!: number;
-  @DenyView({ role: ['intern'] }) @Field('leyyo.core.PlainText | undefined') secret?: string;
+  @Field('leyyo.core.Integer')
+  n!: number;
+  @DenyView({ role: ['intern'] })
+  @Field('leyyo.core.PlainText | undefined')
+  secret?: string;
 }
 setFqn(BadgeDto, 'engine_test.BadgeDto');
 
@@ -1222,7 +1239,8 @@ class BadgeResolver {
 
 @GraphqlResolver()
 class CountedResolver {
-  @Inject(Tally) accessor tally!: Tally;
+  @Inject(Tally)
+  accessor tally!: Tally;
 
   @GraphqlSubscription()
   @Input(TickInput)
@@ -1369,10 +1387,17 @@ describe('@defer and @stream', () => {
 });
 
 class EmployeeDto {
-  @Field('leyyo.core.PlainText') name!: string;
-  @CanView({ role: ['hr'] }) @Field('leyyo.core.Integer | undefined') salary?: number;
-  @CanView({ role: ['hr'] }) @Field('leyyo.core.Integer | undefined') bonus?: number;
-  @DenyView({ role: ['intern'] }) @Field('leyyo.core.PlainText | undefined') rank?: string;
+  @Field('leyyo.core.PlainText')
+  name!: string;
+  @CanView({ role: ['hr'] })
+  @Field('leyyo.core.Integer | undefined')
+  salary?: number;
+  @CanView({ role: ['hr'] })
+  @Field('leyyo.core.Integer | undefined')
+  bonus?: number;
+  @DenyView({ role: ['intern'] })
+  @Field('leyyo.core.PlainText | undefined')
+  rank?: string;
 }
 setFqn(EmployeeDto, 'engine_test.EmployeeDto');
 
@@ -1486,11 +1511,20 @@ describe('field rules of @leyyo/security', () => {
 });
 
 class PayslipDto {
-  @Field('leyyo.core.PlainText') name!: string;
-  @Pii() @Field('leyyo.core.Email') email!: string;
-  @Secret() @Field('leyyo.core.PlainText') iban!: string;
-  @CanView({ role: ['hr'] }) @Field('leyyo.core.Integer | undefined') salary?: number;
-  @CanView({ role: ['hr'] }) @Field('leyyo.core.Integer | undefined') bonus?: number;
+  @Field('leyyo.core.PlainText')
+  name!: string;
+  @Pii()
+  @Field('leyyo.core.Email')
+  email!: string;
+  @Secret()
+  @Field('leyyo.core.PlainText')
+  iban!: string;
+  @CanView({ role: ['hr'] })
+  @Field('leyyo.core.Integer | undefined')
+  salary?: number;
+  @CanView({ role: ['hr'] })
+  @Field('leyyo.core.Integer | undefined')
+  bonus?: number;
 }
 setFqn(PayslipDto, 'engine_test.PayslipDto');
 
@@ -1635,15 +1669,20 @@ describe('field rules on subscription events', () => {
 describe('scalars on the wire', () => {
   // Velo: a branch ledger counts past 2^53; its clerk is a person of the dictionary.
   class LedgerKeyDto {
-    @Field('bigint') number!: bigint;
+    @Field('bigint')
+    number!: bigint;
   }
   setFqn(LedgerKeyDto, 'velo.branches.LedgerKey');
 
   class LedgerEntryDto {
-    @Field('bigint') number!: bigint;
-    @Field('bigint') next!: bigint;
-    @Field('leyyo.core.Email') clerk!: string;
-    @Field('date') bookedAt!: Date;
+    @Field('bigint')
+    number!: bigint;
+    @Field('bigint')
+    next!: bigint;
+    @Field('leyyo.core.Email')
+    clerk!: string;
+    @Field('date')
+    bookedAt!: Date;
   }
   setFqn(LedgerEntryDto, 'velo.branches.LedgerEntry');
 

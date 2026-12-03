@@ -35,12 +35,14 @@ import { createClient, type Client } from 'graphql-ws';
 import WebSocket from 'ws';
 
 class TickDto {
-  @Field('leyyo.core.Integer') n!: number;
+  @Field('leyyo.core.Integer')
+  n!: number;
 }
 setFqn(TickDto, 'ws_test.TickDto');
 
 class TickInput {
-  @Field('leyyo.core.Integer') count!: number;
+  @Field('leyyo.core.Integer')
+  count!: number;
 }
 setFqn(TickInput, 'ws_test.TickInput');
 

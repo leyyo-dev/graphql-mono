@@ -7,26 +7,31 @@ import { Config, Field } from '@leyyo/core';
 @Config('leyyo.graphql.GraphqlConfig', { prefix: 'GRAPHQL' })
 export class GraphqlConfig {
   /** The deepest nesting of fields an operation may ask for (`GRAPHQL_MAX_DEPTH`). */
-  @Field('leyyo.core.Integer') maxDepth = 10;
+  @Field('leyyo.core.Integer')
+  maxDepth = 10;
   /** The most fields of one operation, aliases and fragments counted (`GRAPHQL_MAX_FIELDS`). */
-  @Field('leyyo.core.Integer') maxFields = 500;
+  @Field('leyyo.core.Integer')
+  maxFields = 500;
   /**
    * The most tokens of an operation's text (`GRAPHQL_MAX_TOKENS`); a longer one is refused before
    * it is parsed through.
    */
-  @Field('leyyo.core.Integer') maxTokens = 10_000;
+  @Field('leyyo.core.Integer')
+  maxTokens = 10_000;
   /**
    * Whether clients may ask for the schema (`__schema`, `__type`; `GRAPHQL_INTROSPECTION`). When
    * left out, on only on a developer machine (`IS_LOCAL`) or in a stated `development`
    * (`deployment.environment` of `@leyyo/core`: `DEPLOY_ENV`, else `NODE_ENV`), off everywhere
    * else, also when no environment is stated.
    */
-  @Field('boolean | undefined') introspection: boolean | undefined;
+  @Field('boolean | undefined')
+  introspection: boolean | undefined;
   /**
    * `GRAPHQL_SHOULD_CLOSE_UNSECURED_HANDLERS`: whether a resolver with neither security nor
    * `@Public` is closed in production and staging (`DEPLOY_ENV`, else `NODE_ENV`; its field
    * answers a developer error, 500), on by default; `false` keeps it open there too, with the
    * warning only (`leyyo.graphql.resolver.unsecured`), as in every other environment.
    */
-  @Field('boolean') shouldCloseUnsecuredHandlers = true;
+  @Field('boolean')
+  shouldCloseUnsecuredHandlers = true;
 }

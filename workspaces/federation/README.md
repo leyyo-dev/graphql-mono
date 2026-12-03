@@ -59,17 +59,22 @@ import {
 
 // Velo's rental fleet prices the catalog's bikes by their weight.
 class BikeKeyDto {
-  @Field('string') id!: string;
+  @Field('string')
+  id!: string;
 }
 
 class BikeDto {
-  @Field('string') id!: string;
-  @GraphqlExternal() @Field('leyyo.core.Integer') weightGrams!: number;
+  @Field('string')
+  id!: string;
+  @GraphqlExternal()
+  @Field('leyyo.core.Integer')
+  weightGrams!: number;
 }
 
 @GraphqlResolver(BikeDto)
 class BikeResolver {
-  @GraphqlReference() // @key(fields: "id")
+  @GraphqlReference()
+  // @key(fields: "id")
   @Input(BikeKeyDto)
   @Output(BikeKeyDto)
   bike(input: BikeKeyDto): BikeKeyDto {

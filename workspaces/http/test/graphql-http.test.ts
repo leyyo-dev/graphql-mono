@@ -43,7 +43,8 @@ import {
 } from '@leyyo/server';
 
 class NoteIdDto {
-  @Field('leyyo.core.Integer') id!: number;
+  @Field('leyyo.core.Integer')
+  id!: number;
 }
 setFqn(NoteIdDto, 'http_test.NoteIdDto');
 

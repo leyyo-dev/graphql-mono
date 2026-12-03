@@ -54,37 +54,52 @@ const OrderStatusItems: readonly [OrderStatus, ...OrderStatus[]] = ITEMS;
 defineLiteral(OrderStatusItems, 'shop.order.OrderStatus');
 
 class CustomerDto {
-  @Field('string') name!: string;
+  @Field('string')
+  name!: string;
 }
 setFqn(CustomerDto, 'shop.order.CustomerDto');
 
 class OrderDto {
-  @Field('leyyo.core.Integer') id!: number;
-  @Field('shop.order.OrderStatus') status!: OrderStatus;
-  @Field('number | undefined') total?: number;
-  @Field('date') createdAt!: Date;
-  @Field('string[]') tags!: string[];
-  @Field(CustomerDto) customer!: CustomerDto;
-  @Field('Record<string, string>') meta!: Record<string, string>;
-  @Exclude() @Field('string') secret!: string;
+  @Field('leyyo.core.Integer')
+  id!: number;
+  @Field('shop.order.OrderStatus')
+  status!: OrderStatus;
+  @Field('number | undefined')
+  total?: number;
+  @Field('date')
+  createdAt!: Date;
+  @Field('string[]')
+  tags!: string[];
+  @Field(CustomerDto)
+  customer!: CustomerDto;
+  @Field('Record<string, string>')
+  meta!: Record<string, string>;
+  @Exclude()
+  @Field('string')
+  secret!: string;
 }
 setFqn(OrderDto, 'shop.order.OrderDto');
 
 class OrderFilterDto {
-  @Field('shop.order.OrderStatus | undefined') status?: OrderStatus;
-  @Field('leyyo.core.Integer') limit!: number;
+  @Field('shop.order.OrderStatus | undefined')
+  status?: OrderStatus;
+  @Field('leyyo.core.Integer')
+  limit!: number;
 }
 setFqn(OrderFilterDto, 'shop.order.OrderFilterDto');
 
 class SaveOrderDto {
-  @Field(OrderDto) order!: OrderDto;
+  @Field(OrderDto)
+  order!: OrderDto;
 }
 setFqn(SaveOrderDto, 'shop.order.SaveOrderDto');
 
 @Dto({ params: ['T'] })
 class PageDto<T> {
-  @Field('T[]') items!: T[];
-  @Field('leyyo.core.Integer') total!: number;
+  @Field('T[]')
+  items!: T[];
+  @Field('leyyo.core.Integer')
+  total!: number;
 }
 setFqn(PageDto, 'shop.common.PageDto');
 
@@ -133,17 +148,23 @@ function block(head: string): string {
  */
 function inputSdlOf(dto: AnyClass, requestFqn: string): string {
   class RequestDto {
-    @Field(dto) value!: unknown;
+    @Field(dto)
+    value!: unknown;
   }
   setFqn(RequestDto, requestFqn);
 
   @GraphqlResolver()
   class RequestResolver {
-    @GraphqlQuery() @Output('boolean') isOpen(): boolean {
+    @GraphqlQuery()
+    @Output('boolean')
+    isOpen(): boolean {
       return true;
     }
 
-    @GraphqlMutation() @Input(RequestDto) @Output('boolean') save(): boolean {
+    @GraphqlMutation()
+    @Input(RequestDto)
+    @Output('boolean')
+    save(): boolean {
       return true;
     }
   }
@@ -220,14 +241,18 @@ describe('schema', () => {
   });
   test('[graphql-t113] makes an id of text or integer the ID scalar', () => {
     class KeyDto {
-      @Field('leyyo.core.PlainText | leyyo.core.Integer') id!: string | number;
-      @Field('string | leyyo.core.Integer | undefined') parentId?: string | number;
+      @Field('leyyo.core.PlainText | leyyo.core.Integer')
+      id!: string | number;
+      @Field('string | leyyo.core.Integer | undefined')
+      parentId?: string | number;
     }
     setFqn(KeyDto, 'shop.KeyDto');
 
     @GraphqlResolver()
     class KeyResolver {
-      @GraphqlQuery() @Output(KeyDto) key(): undefined {
+      @GraphqlQuery()
+      @Output(KeyDto)
+      key(): undefined {
         return undefined;
       }
     }
@@ -244,13 +269,16 @@ describe('schema', () => {
     const CountryItems = ['TR', 'US'] as const;
     defineLiteral(CountryItems, 'shop.Country');
     class AddressDto {
-      @Field('shop.Country') country!: (typeof CountryItems)[number];
+      @Field('shop.Country')
+      country!: (typeof CountryItems)[number];
     }
     setFqn(AddressDto, 'shop.AddressDto');
 
     @GraphqlResolver()
     class AddressResolver {
-      @GraphqlQuery() @Output(AddressDto) address(): undefined {
+      @GraphqlQuery()
+      @Output(AddressDto)
+      address(): undefined {
         return undefined;
       }
     }
@@ -265,13 +293,16 @@ describe('schema', () => {
     const OnDeleteItems = ['CASCADE', 'SET NULL', 'RESTRICT'] as const;
     defineLiteral(OnDeleteItems, 'shop.OnDelete');
     class RelationDto {
-      @Field('shop.OnDelete') onDelete!: (typeof OnDeleteItems)[number];
+      @Field('shop.OnDelete')
+      onDelete!: (typeof OnDeleteItems)[number];
     }
     setFqn(RelationDto, 'shop.RelationDto');
 
     @GraphqlResolver()
     class RelationResolver {
-      @GraphqlQuery() @Output(RelationDto) relation(): undefined {
+      @GraphqlQuery()
+      @Output(RelationDto)
+      relation(): undefined {
         return undefined;
       }
     }
@@ -287,20 +318,26 @@ describe('schema', () => {
 describe('names', () => {
   test('[graphql-t116] two classes of one short name are a developer error naming both, never numbered', () => {
     class ACustomerDto {
-      @Field('string') a!: string;
+      @Field('string')
+      a!: string;
     }
     setFqn(ACustomerDto, 'shop.a.CustomerDto');
     class BCustomerDto {
-      @Field('string') b!: string;
+      @Field('string')
+      b!: string;
     }
     setFqn(BCustomerDto, 'shop.b.CustomerDto');
 
     @GraphqlResolver()
     class ClashResolver {
-      @GraphqlQuery() @Output(ACustomerDto) a(): undefined {
+      @GraphqlQuery()
+      @Output(ACustomerDto)
+      a(): undefined {
         return undefined;
       }
-      @GraphqlQuery() @Output(BCustomerDto) b(): undefined {
+      @GraphqlQuery()
+      @Output(BCustomerDto)
+      b(): undefined {
         return undefined;
       }
     }
@@ -337,13 +374,16 @@ describe('names', () => {
 
   test('[graphql-t118] a type that takes a reserved name is a developer error', () => {
     class QueryDto {
-      @Field('string') q!: string;
+      @Field('string')
+      q!: string;
     }
     setFqn(QueryDto, 'shop.QueryDto');
 
     @GraphqlResolver()
     class ReservedResolver {
-      @GraphqlQuery() @Output(QueryDto) q(): undefined {
+      @GraphqlQuery()
+      @Output(QueryDto)
+      q(): undefined {
         return undefined;
       }
     }
@@ -379,15 +419,20 @@ describe('names', () => {
 
   test('[graphql-t205] a class without an FQN is named by its class name and warned about once', () => {
     class LooseDto {
-      @Field('string') id!: string;
+      @Field('string')
+      id!: string;
     }
 
     @GraphqlResolver()
     class LooseResolver {
-      @GraphqlQuery() @Output(LooseDto) one(): undefined {
+      @GraphqlQuery()
+      @Output(LooseDto)
+      one(): undefined {
         return undefined;
       }
-      @GraphqlQuery() @Output(generic(PageDto, LooseDto)) page(): undefined {
+      @GraphqlQuery()
+      @Output(generic(PageDto, LooseDto))
+      page(): undefined {
         return undefined;
       }
     }
@@ -407,9 +452,13 @@ describe('views and field access', () => {
   test('[graphql-t119] makes fields the output pipeline may leave out nullable, the others not', () => {
     const NoteView = defineView('schema_test.NoteView', 'admin');
     class NoteDto {
-      @Field('string') title!: string;
-      @Expose(NoteView, 'admin') @Field('string') audit!: string;
-      @Field('leyyo.core.Integer') salary!: number;
+      @Field('string')
+      title!: string;
+      @Expose(NoteView, 'admin')
+      @Field('string')
+      audit!: string;
+      @Field('leyyo.core.Integer')
+      salary!: number;
     }
     setFqn(NoteDto, 'schema_test.NoteDto');
     // A security package would answer from its field rules; here only salary may be hidden.
@@ -420,7 +469,9 @@ describe('views and field access', () => {
 
     @GraphqlResolver()
     class NoteResolver {
-      @GraphqlQuery() @Output(NoteDto) note(): undefined {
+      @GraphqlQuery()
+      @Output(NoteDto)
+      note(): undefined {
         return undefined;
       }
     }
@@ -499,15 +550,26 @@ describe('rules and documents', () => {
 
     @Description('A person who signs up')
     class SignUpDto {
-      @Description('Shown to others') @Name() @Field('string') name!: string;
-      @Email() @Field('string') email!: string;
-      @Deprecated('Use email') @Field('string | undefined') login?: string;
+      @Description('Shown to others')
+      @Name()
+      @Field('string')
+      name!: string;
+      @Email()
+      @Field('string')
+      email!: string;
+      @Deprecated('Use email')
+      @Field('string | undefined')
+      login?: string;
     }
     setFqn(SignUpDto, 'schema_test.SignUpDto');
 
     class PersonDto {
-      @Description('Shown to others') @Field('string') name!: string;
-      @Deprecated() @Field('string | undefined') nick?: string;
+      @Description('Shown to others')
+      @Field('string')
+      name!: string;
+      @Deprecated()
+      @Field('string | undefined')
+      nick?: string;
     }
     setFqn(PersonDto, 'schema_test.PersonDto');
 
@@ -558,23 +620,32 @@ describe('rules and documents', () => {
     });
 
     class SettingsDto {
-      @AsText() @Field('Record<string, string>') values!: Record<string, string>;
-      @Field('date') savedAt!: Date;
+      @AsText()
+      @Field('Record<string, string>')
+      values!: Record<string, string>;
+      @Field('date')
+      savedAt!: Date;
     }
     setFqn(SettingsDto, 'schema_test.SettingsDto');
 
     class SaveSettingsDto {
-      @Field(SettingsDto) settings!: SettingsDto;
+      @Field(SettingsDto)
+      settings!: SettingsDto;
     }
     setFqn(SaveSettingsDto, 'schema_test.SaveSettingsDto');
 
     @GraphqlResolver()
     class SettingsResolver {
-      @GraphqlQuery() @Output(SettingsDto) settings(): undefined {
+      @GraphqlQuery()
+      @Output(SettingsDto)
+      settings(): undefined {
         return undefined;
       }
 
-      @GraphqlMutation() @Input(SaveSettingsDto) @Output('boolean') save(): boolean {
+      @GraphqlMutation()
+      @Input(SaveSettingsDto)
+      @Output('boolean')
+      save(): boolean {
         return true;
       }
     }
@@ -589,7 +660,8 @@ describe('mistakes', () => {
   test('[graphql-t123] refuses resolvers without a query', () => {
     @GraphqlResolver()
     class MutationOnlyResolver {
-      @GraphqlMutation() run(): undefined {
+      @GraphqlMutation()
+      run(): undefined {
         return undefined;
       }
     }
@@ -603,23 +675,30 @@ describe('mistakes', () => {
 describe('unions', () => {
   test('[graphql-t124] a union of object types told apart is a GraphQL union in answers', () => {
     class CarDto {
-      @Field("'car'") type = 'car' as const;
-      @Field('string') model!: string;
+      @Field("'car'")
+      type = 'car' as const;
+      @Field('string')
+      model!: string;
     }
     setFqn(CarDto, 'shop.Car');
     class TruckDto {
-      @Field("'truck'") type = 'truck' as const;
-      @Field('number') load!: number;
+      @Field("'truck'")
+      type = 'truck' as const;
+      @Field('number')
+      load!: number;
     }
     setFqn(TruckDto, 'shop.Truck');
     class GarageDto {
-      @Field('shop.Car | shop.Truck') vehicle!: CarDto | TruckDto;
+      @Field('shop.Car | shop.Truck')
+      vehicle!: CarDto | TruckDto;
     }
     setFqn(GarageDto, 'shop.Garage');
 
     @GraphqlResolver()
     class GarageResolver {
-      @GraphqlQuery() @Output(GarageDto) garage(): undefined {
+      @GraphqlQuery()
+      @Output(GarageDto)
+      garage(): undefined {
         return undefined;
       }
     }
@@ -637,11 +716,13 @@ describe('unions', () => {
 
   test('[graphql-t125] a union named by its members keeps its name; __typename tells plain values apart', () => {
     class BikeDto {
-      @Field('string') model!: string;
+      @Field('string')
+      model!: string;
     }
     setFqn(BikeDto, 'velo.catalog.BikeDto');
     class PartDto {
-      @Field('string') sku!: string;
+      @Field('string')
+      sku!: string;
     }
     setFqn(PartDto, 'velo.catalog.PartDto');
     variants.define('__typename', undefined, { Bike: BikeDto, Part: PartDto });
@@ -650,7 +731,9 @@ describe('unions', () => {
 
     @GraphqlResolver()
     class SearchResolver {
-      @GraphqlQuery() @Output('List<velo.catalog.BikeDto | velo.catalog.PartDto>') search(): [] {
+      @GraphqlQuery()
+      @Output('List<velo.catalog.BikeDto | velo.catalog.PartDto>')
+      search(): [] {
         return [];
       }
     }
@@ -676,22 +759,28 @@ describe('unions', () => {
 describe('unions told apart by a boolean', () => {
   test('[graphql-t226] a union told apart by a boolean field is a GraphQL union; each member resolves', () => {
     class FoundDto {
-      @Field('true') ok = true as const;
-      @Field('string') body!: string;
+      @Field('true')
+      ok = true as const;
+      @Field('string')
+      body!: string;
     }
     setFqn(FoundDto, 'lookup.Found');
     class MissingDto {
-      @Field('false') ok = false as const;
+      @Field('false')
+      ok = false as const;
     }
     setFqn(MissingDto, 'lookup.Missing');
     class LookupDto {
-      @Field('lookup.Found | lookup.Missing') result!: FoundDto | MissingDto;
+      @Field('lookup.Found | lookup.Missing')
+      result!: FoundDto | MissingDto;
     }
     setFqn(LookupDto, 'lookup.Lookup');
 
     @GraphqlResolver()
     class LookupResolver {
-      @GraphqlQuery() @Output(LookupDto) lookup(): undefined {
+      @GraphqlQuery()
+      @Output(LookupDto)
+      lookup(): undefined {
         return undefined;
       }
     }
@@ -710,18 +799,23 @@ describe('unions told apart by a boolean', () => {
 
   test('[graphql-t227] a plain object with ok: true or ok: false resolves by the value as it is', () => {
     class PaidDto {
-      @Field('true') ok = true as const;
-      @Field('string') receipt!: string;
+      @Field('true')
+      ok = true as const;
+      @Field('string')
+      receipt!: string;
     }
     setFqn(PaidDto, 'pay.Paid');
     class DeclinedDto {
-      @Field('false') ok = false as const;
+      @Field('false')
+      ok = false as const;
     }
     setFqn(DeclinedDto, 'pay.Declined');
 
     @GraphqlResolver()
     class PayResolver {
-      @GraphqlQuery() @Output('pay.Paid | pay.Declined') pay(): undefined {
+      @GraphqlQuery()
+      @Output('pay.Paid | pay.Declined')
+      pay(): undefined {
         return undefined;
       }
     }
@@ -753,23 +847,40 @@ describe('scalars from formats', () => {
   });
 
   class RentalBikeDto {
-    @Field('leyyo.core.Integer') @Integer({ min: 0, max: 100 }) battery!: number;
-    @Field('leyyo.core.Integer') @Integer({ min: 0, max: 5_000_000_000 }) odometerMeters!: number;
-    @Field('leyyo.core.Integer') rides!: number;
-    @Field('number') @Integer({ min: 18 }) riderAge!: number;
-    @Field('number') @Integer({ min: 1, max: 12 }) month!: number;
-    @Field('leyyo.core.Port') telemetryPort!: number;
-    @Field('velo.rental.IsFleetSerial') serial!: number;
-    @Field('bigint') ledger!: bigint;
-    @Field('date') returnedAt!: Date;
-    @Field('leyyo.core.Email') contact!: string;
-    @Field('leyyo.core.Email | undefined') backupContact?: string;
+    @Field('leyyo.core.Integer')
+    @Integer({ min: 0, max: 100 })
+    battery!: number;
+    @Field('leyyo.core.Integer')
+    @Integer({ min: 0, max: 5_000_000_000 })
+    odometerMeters!: number;
+    @Field('leyyo.core.Integer')
+    rides!: number;
+    @Field('number')
+    @Integer({ min: 18 })
+    riderAge!: number;
+    @Field('number')
+    @Integer({ min: 1, max: 12 })
+    month!: number;
+    @Field('leyyo.core.Port')
+    telemetryPort!: number;
+    @Field('velo.rental.IsFleetSerial')
+    serial!: number;
+    @Field('bigint')
+    ledger!: bigint;
+    @Field('date')
+    returnedAt!: Date;
+    @Field('leyyo.core.Email')
+    contact!: string;
+    @Field('leyyo.core.Email | undefined')
+    backupContact?: string;
   }
   setFqn(RentalBikeDto, 'velo.rental.RentalBikeDto');
 
   @GraphqlResolver()
   class RentalResolver {
-    @GraphqlQuery() @Output(RentalBikeDto) bike(): undefined {
+    @GraphqlQuery()
+    @Output(RentalBikeDto)
+    bike(): undefined {
       return undefined;
     }
   }
@@ -810,13 +921,16 @@ describe('scalars from formats', () => {
 
   test('[graphql-t128] a validator without a primitive named as a type is a developer error', () => {
     class DockDto {
-      @Field('velo.rental.IsDockCode') code!: string;
+      @Field('velo.rental.IsDockCode')
+      code!: string;
     }
     setFqn(DockDto, 'velo.rental.DockDto');
 
     @GraphqlResolver()
     class DockResolver {
-      @GraphqlQuery() @Output(DockDto) dock(): undefined {
+      @GraphqlQuery()
+      @Output(DockDto)
+      dock(): undefined {
         return undefined;
       }
     }
@@ -849,8 +963,11 @@ describe('scalars from formats', () => {
 
   test('[graphql-t130] a format type is its scalar, its validator alone a String; both say their format (site validators)', () => {
     class PersonDto {
-      @Field('leyyo.core.Email') email!: string;
-      @Field('string') @Email() emailAsSent!: string;
+      @Field('leyyo.core.Email')
+      email!: string;
+      @Field('string')
+      @Email()
+      emailAsSent!: string;
     }
     setFqn(PersonDto, 'velo.people.Person');
     const sdl = inputSdlOf(PersonDto, 'velo.people.PersonRequest');
@@ -872,7 +989,9 @@ scalar Email @specifiedBy(url: "https://www.rfc-editor.org/rfc/rfc5321#section-4
 
   test('[graphql-t131] a constraint has no keyword in GraphQL; its rule is the field description (site validators)', () => {
     class BikeModelDto {
-      @Field('string') @MaxLength(200) name!: string;
+      @Field('string')
+      @MaxLength(200)
+      name!: string;
     }
     setFqn(BikeModelDto, 'velo.catalog.BikeModel');
     const sdl = inputSdlOf(BikeModelDto, 'velo.catalog.BikeModelRequest');
@@ -891,29 +1010,38 @@ describe('interfaces', () => {
   // Velo: the short form of a bike and of its brand, as combos list them.
   @GraphqlInterface()
   class ShortDto {
-    @Field('leyyo.core.PlainText | leyyo.core.Integer') id!: string;
-    @Field('string') name!: string;
-    @Field('string | undefined') icon?: string;
+    @Field('leyyo.core.PlainText | leyyo.core.Integer')
+    id!: string;
+    @Field('string')
+    name!: string;
+    @Field('string | undefined')
+    icon?: string;
   }
   setFqn(ShortDto, 'velo.common.ShortDto');
 
   class BrandShortDto extends ShortDto {
-    @Field('string | undefined') country?: string;
+    @Field('string | undefined')
+    country?: string;
   }
   setFqn(BrandShortDto, 'velo.catalog.BrandShortDto');
 
   class BikeShortDto extends ShortDto {
-    @Field('velo.catalog.BrandShortDto | undefined') brand?: BrandShortDto;
+    @Field('velo.catalog.BrandShortDto | undefined')
+    brand?: BrandShortDto;
   }
   setFqn(BikeShortDto, 'velo.catalog.BikeShortDto');
 
   @GraphqlResolver()
   class ShortResolver {
-    @GraphqlQuery() @Output('velo.catalog.BikeShortDto[]') bikes(): BikeShortDto[] {
+    @GraphqlQuery()
+    @Output('velo.catalog.BikeShortDto[]')
+    bikes(): BikeShortDto[] {
       return [];
     }
 
-    @GraphqlQuery() @Output('velo.common.ShortDto[]') shorts(): ShortDto[] {
+    @GraphqlQuery()
+    @Output('velo.common.ShortDto[]')
+    shorts(): ShortDto[] {
       return [];
     }
   }
@@ -950,13 +1078,16 @@ describe('interfaces', () => {
 
   test('[graphql-t134] a resolver field with the name of a DTO field replaces it, with its own type', () => {
     class RackDto {
-      @Field('object | undefined') bike?: unknown;
+      @Field('object | undefined')
+      bike?: unknown;
     }
     setFqn(RackDto, 'velo.rental.RackDto');
 
     @GraphqlResolver(RackDto)
     class RackResolver {
-      @GraphqlQuery() @Output(RackDto) rack(): undefined {
+      @GraphqlQuery()
+      @Output(RackDto)
+      rack(): undefined {
         return undefined;
       }
 
@@ -977,11 +1108,13 @@ describe('value types', () => {
     @GraphqlValueType()
     @GraphqlInterface()
     class TagDto {
-      @Field('string') id!: string;
+      @Field('string')
+      id!: string;
     }
     class ColourTagDto extends TagDto {}
     class FrameDto {
-      @Field('string') id!: string;
+      @Field('string')
+      id!: string;
     }
     assert.ok(isGraphqlValueType(TagDto));
     assert.ok(isGraphqlValueType(ColourTagDto));
@@ -1001,22 +1134,28 @@ describe('names as given', () => {
   test('[graphql-t137] @GraphqlName names a type as it is, as an input too', () => {
     @GraphqlName('OrderFilter')
     class OrderFilterDto {
-      @Field('string | undefined') status?: string;
+      @Field('string | undefined')
+      status?: string;
     }
     setFqn(OrderFilterDto, 'velo.orders.OrderFilterDto');
     class SearchDto {
-      @Field('velo.orders.OrderFilterDto') filter!: OrderFilterDto;
+      @Field('velo.orders.OrderFilterDto')
+      filter!: OrderFilterDto;
     }
     setFqn(SearchDto, 'velo.orders.SearchDto');
     @GraphqlName('OrderLine')
     class LineDto {
-      @Field('string') sku!: string;
+      @Field('string')
+      sku!: string;
     }
     setFqn(LineDto, 'velo.orders.LineDto');
 
     @GraphqlResolver()
     class OrderResolver {
-      @GraphqlQuery() @Input(SearchDto) @Output('List<velo.orders.LineDto>') lines(): [] {
+      @GraphqlQuery()
+      @Input(SearchDto)
+      @Output('List<velo.orders.LineDto>')
+      lines(): [] {
         return [];
       }
     }
@@ -1031,7 +1170,8 @@ describe('names as given', () => {
     const error = testTool.errorOf(() => {
       @GraphqlName('Order-Filter')
       class WrongDto {
-        @Field('string') a!: string;
+        @Field('string')
+        a!: string;
       }
       return WrongDto;
     });
@@ -1041,14 +1181,19 @@ describe('names as given', () => {
 
 describe('an SDL against the schema of the code', () => {
   class StockDto {
-    @Field('string') sku!: string;
-    @Field('leyyo.core.Integer') @Integer({ min: 0, max: 1000 }) count!: number;
+    @Field('string')
+    sku!: string;
+    @Field('leyyo.core.Integer')
+    @Integer({ min: 0, max: 1000 })
+    count!: number;
   }
   setFqn(StockDto, 'velo.stock.StockDto');
 
   @GraphqlResolver()
   class StockResolver {
-    @GraphqlQuery() @Output(StockDto) stock(): undefined {
+    @GraphqlQuery()
+    @Output(StockDto)
+    stock(): undefined {
       return undefined;
     }
   }

@@ -65,16 +65,24 @@ guardDef.setCallback(() => {
 });
 
 class BikeDto {
-  @Field('string') id!: string;
-  @Field('string') model!: string;
-  @Field('string') frameNumber!: string;
-  @GraphqlShareable() @Field('leyyo.core.Integer') weightGrams!: number;
-  @GraphqlInaccessible() @Field('string') supplierNote!: string;
+  @Field('string')
+  id!: string;
+  @Field('string')
+  model!: string;
+  @Field('string')
+  frameNumber!: string;
+  @GraphqlShareable()
+  @Field('leyyo.core.Integer')
+  weightGrams!: number;
+  @GraphqlInaccessible()
+  @Field('string')
+  supplierNote!: string;
 }
 setFqn(BikeDto, veloFqns.bike);
 
 class BikeKeyDto {
-  @Field('string') id!: string;
+  @Field('string')
+  id!: string;
 }
 setFqn(BikeKeyDto, 'velo.catalog.BikeKey');
 
@@ -109,15 +117,20 @@ class CatalogBikeResolver {
 // A rider of the fleet is a person another subgraph owns: a stub this one only refers to.
 @GraphqlKey('id', { resolvable: false })
 class RiderDto {
-  @Field('string') id!: string;
+  @Field('string')
+  id!: string;
 }
 setFqn(RiderDto, veloFqns.person);
 
 // The rental fleet's view of a bike: the catalog's entity, with its weight from there.
 class RentalBikeDto {
-  @Field('string') id!: string;
-  @GraphqlExternal() @Field('leyyo.core.Integer') weightGrams!: number;
-  @Field('velo.people.Person | undefined') lastRider?: RiderDto;
+  @Field('string')
+  id!: string;
+  @GraphqlExternal()
+  @Field('leyyo.core.Integer')
+  weightGrams!: number;
+  @Field('velo.people.Person | undefined')
+  lastRider?: RiderDto;
 }
 setFqn(RentalBikeDto, 'velo.rental.Bike');
 
@@ -332,7 +345,8 @@ describe('value types', () => {
     @GraphqlValueType()
     @GraphqlInterface()
     class TagDto {
-      @Field('string') id!: string;
+      @Field('string')
+      id!: string;
     }
     setFqn(TagDto, 'velo.common.TagDto');
 
@@ -348,21 +362,28 @@ describe('value types', () => {
     @GraphqlValueType()
     @GraphqlKey('id', { resolvable: false })
     class DepotDto {
-      @Field('string') id!: string;
+      @Field('string')
+      id!: string;
     }
     setFqn(DepotDto, 'velo.rental.Depot');
 
     @GraphqlResolver()
     class TagResolver {
-      @GraphqlQuery() @Output('velo.catalog.ColourTag[]') colours(): ColourTagDto[] {
+      @GraphqlQuery()
+      @Output('velo.catalog.ColourTag[]')
+      colours(): ColourTagDto[] {
         return [];
       }
 
-      @GraphqlQuery() @Output('velo.catalog.SizeTag[]') sizes(): SizeTagDto[] {
+      @GraphqlQuery()
+      @Output('velo.catalog.SizeTag[]')
+      sizes(): SizeTagDto[] {
         return [];
       }
 
-      @GraphqlQuery() @Output('velo.rental.Depot | undefined') depot(): undefined {
+      @GraphqlQuery()
+      @Output('velo.rental.Depot | undefined')
+      depot(): undefined {
         return undefined;
       }
     }

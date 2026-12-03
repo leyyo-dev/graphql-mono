@@ -1,5 +1,6 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { composeServices } from '@apollo/composition';
 // graphql 16 of this workspace, the one Apollo's composition runs on; the subgraphs are built with
 // the graphql 17 of @leyyo/graphql and handed over as SDL text.
@@ -388,5 +389,14 @@ describe('value types served by several subgraphs', () => {
       messages.some((m) => m.includes('BrandStats.rentals')),
       messages.join('\n'),
     );
+  });
+});
+
+describe('the workspace', () => {
+  test('[graphql-t241] is private, so no publish of the repository ever takes it', () => {
+    const manifest = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as { private?: unknown };
+    assert.equal(manifest.private, true);
   });
 });

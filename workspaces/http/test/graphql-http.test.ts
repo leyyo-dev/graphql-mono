@@ -269,6 +269,19 @@ describe('lifecycle', () => {
     await lifecycle.stop();
   });
 
+  test('[graphql-t240] a host on the global container serves every resolver the process defined', async () => {
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    // Made by no container of its own: its container is the global one, as after `bootstrap`
+    // without `classes`.
+    new GraphqlHttpHost().serve();
+    const reply = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello }' },
+    });
+    testMatch.same(bodyOf(reply), { data: { hello: 'hi' } });
+  });
+
   test('[graphql-t225] a resolver defined in the process but not in the application is not served', async () => {
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
     const lifecycle = testTool.lifecycle([HttpServerHost, GraphqlHttpHost]);

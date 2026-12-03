@@ -148,7 +148,8 @@ interface Lookup {
 type HttpPagination @shareable { ... }
 ```
 
-An interface never gets it (Federation allows `@shareable` on object types and fields only). A
+An interface never gets it (Federation allows `@shareable` on object types and fields only;
+graphql-t155). A
 type that is not a value still needs `@GraphqlShareable()` where two subgraphs resolve it.
 
 A key names fields of its type (`'sku region'`); one naming a field the type lacks is a
@@ -165,5 +166,5 @@ publish`, `wgc subgraph publish`).
 
 `workspaces/federation-compose` of leyyo/graphql-mono (private, never published) composes the
 SDLs of three Velo subgraphs with `@apollo/composition` in-process in its tests, so a change that
-breaks the router's composition fails `npm run check`. It needs graphql 16, which that workspace
+breaks the router's composition fails `npm run check` (graphql-t142, graphql-t241). It needs graphql 16, which that workspace
 alone installs.

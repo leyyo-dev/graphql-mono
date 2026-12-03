@@ -43,7 +43,8 @@
 # @leyyo/graphql-federation-compose
 
 Private, never published: checks the subgraph SDL of `@leyyo/graphql-federation` against the
-composition of Apollo Federation 2 (`@apollo/composition`), in-process, in its tests. Velo's
+composition of Apollo Federation 2 (`@apollo/composition`), in-process, in its tests
+(graphql-t241). Velo's
 catalog, rental and people subgraphs compose into one supergraph; a field two subgraphs resolve
 without `@shareable` is refused. A lookup type (`BrandLookup`) and the paging types served by the
 catalog and the rental subgraphs compose as value types, and are refused without the marker.

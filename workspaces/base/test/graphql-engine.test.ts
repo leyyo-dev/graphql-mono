@@ -797,7 +797,10 @@ describe('durations and timeouts', () => {
     const settings = new PipelineSettings().use(registry.get(Timeout), 20);
     const result = await withSettings(settings).execute({ query: '{ slow }' });
     assert.equal(result.data, undefined);
-    testMatch.like(result.errors?.[0]?.extensions, { name: HIDDEN_ERROR_NAME, status: 504 });
+    testMatch.like(result.errors?.[0]?.extensions, {
+      name: 'leyyo.core.GatewayTimeoutError',
+      status: 504,
+    });
   });
 });
 

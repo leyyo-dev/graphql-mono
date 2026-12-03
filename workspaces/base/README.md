@@ -240,8 +240,11 @@ and masked only in logs (graphql-t238).
 
 ```ts
 class EmployeeDto {
-  @Field('text') name!: string;
-  @CanView({ role: ['hr'] }) @Field('leyyo.core.Integer | undefined') bonus?: number;
+  @Field('text')
+  name!: string;
+  @CanView({ role: ['hr'] })
+  @Field('leyyo.core.Integer | undefined')
+  bonus?: number;
 }
 
 @GraphqlResolver(EmployeeDto)

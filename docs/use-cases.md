@@ -169,7 +169,8 @@ one result per parent, in their order.
 ```ts
 @GraphqlResolver(OrderDto)
 export class OrderFieldsResolver {
-  @Inject(CustomerRepo) accessor customers!: CustomerRepo;
+  @Inject(CustomerRepo)
+  accessor customers!: CustomerRepo;
 
   @GraphqlField({ isBatch: true })
   @Output('CustomerDto[]')
@@ -560,12 +561,15 @@ it implements the interface, and a value of the interface type finds its type by
 ```ts
 @GraphqlInterface()
 export class ShortDto {
-  @Field('leyyo.core.PlainText') id!: string;
-  @Field('leyyo.core.PlainText') name!: string;
+  @Field('leyyo.core.PlainText')
+  id!: string;
+  @Field('leyyo.core.PlainText')
+  name!: string;
 }
 
 export class BrandShortDto extends ShortDto {
-  @Field('leyyo.core.PlainText | undefined') country?: string;
+  @Field('leyyo.core.PlainText | undefined')
+  country?: string;
 }
 // interface Short { id: String! name: String! }  type BrandShort implements Short { ... }
 ```

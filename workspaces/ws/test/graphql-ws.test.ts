@@ -48,7 +48,7 @@ setFqn(TickInput, 'ws_test.TickInput');
 
 /** A propagated context field, as a service declares one. */
 const tickTenant = defineAslRules<{ tenantId: string }>('ws_test.Tenant', {
-  tenantId: { type: 'leyyo.core.PlainText', propagate: true },
+  tenantId: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 64 },
 });
 
 /** Whether the endless subscription was stopped after its client left. */

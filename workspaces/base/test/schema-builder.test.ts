@@ -515,9 +515,13 @@ describe('lists', () => {
     );
     assert.ok(
       text.includes(
-        ['type OrderHttpList {', '  items: [Order!]!', '  pagination: HttpPagination!', '}'].join(
-          '\n',
-        ),
+        [
+          'type OrderHttpList {',
+          '  items: [Order!]!',
+          '  pagination: HttpPagination!',
+          '  actions: [String!]',
+          '}',
+        ].join('\n'),
       ),
     );
     assert.ok(
@@ -557,6 +561,7 @@ describe('rules and documents', () => {
       @Email()
       @Field('string')
       email!: string;
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- the reason text comes only from @Deprecated of @leyyo/doc until graphql reads `use` of the core's (graphql-242)
       @Deprecated('Use email')
       @Field('string | undefined')
       login?: string;
@@ -567,6 +572,7 @@ describe('rules and documents', () => {
       @Description('Shown to others')
       @Field('string')
       name!: string;
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- the same decorator as above, without a reason
       @Deprecated()
       @Field('string | undefined')
       nick?: string;

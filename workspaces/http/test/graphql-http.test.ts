@@ -50,7 +50,7 @@ setFqn(NoteIdDto, 'http_test.NoteIdDto');
 
 /** A propagated context field, as a service declares one. */
 const noteTenant = defineAslRules<{ tenantId: string }>('http_test.Tenant', {
-  tenantId: { type: 'leyyo.core.PlainText', propagate: true },
+  tenantId: { type: 'leyyo.core.PlainText', propagate: true, maxLength: 64 },
 });
 
 const seenAgents: (string | undefined)[] = [];

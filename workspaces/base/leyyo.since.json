@@ -1,0 +1,15 @@
+{
+  "leyyo.graphql.GraphqlConfig": "2.0.0",
+  "leyyo.graphql.GraphqlConfig.introspection": "2.0.0",
+  "leyyo.graphql.GraphqlConfig.maxDepth": "2.0.0",
+  "leyyo.graphql.GraphqlConfig.maxFields": "2.0.0",
+  "leyyo.graphql.GraphqlConfig.maxTokens": "2.0.0",
+  "leyyo.graphql.GraphqlConfig.shouldCloseUnsecuredHandlers": "2.0.0",
+  "leyyo.graphql.IntrospectionOffError": "2.0.0",
+  "leyyo.graphql.MutationOverGetError": "2.0.0",
+  "leyyo.graphql.OperationInvalidError": "2.0.0",
+  "leyyo.graphql.QueryTooDeepError": "2.0.0",
+  "leyyo.graphql.QueryTooLargeError": "2.0.0",
+  "leyyo.graphql.QueryTooLongError": "2.0.0",
+  "leyyo.graphql.UnknownEnumNameError": "2.0.0"
+}

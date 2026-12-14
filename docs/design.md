@@ -220,6 +220,11 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   call-scoped instances of the subscription body live as long as it; `complete`/`release` run
   before the last `next()` or `return()` settles (common-1594, 13b-19 and 13b-20, 2026-12-02).
   The later parts of `@defer` / `@stream` are bound to the operation's context, without a fork.
+- Answers in parts: `runtime.subscribe(request)` runs a subscription, and a query or a mutation
+  with `@defer` or `@stream`, giving its first result and then each later part
+  (`{ incremental, completed, hasNext }`). Two transports send the parts: WebSocket
+  (`@leyyo/graphql-ws`) and HTTP for a client that accepts `multipart/mixed`. Over plain HTTP JSON
+  the later parts are stopped and the operation is answered with an error asking for one of them.
 - A field resolver reads its parent with `graphqlEngine.parentOf(ctx)`: what the parent's
   resolver sent, as plain data. It is kept per call (a `WeakMap` of the handler context), never in
   the shared context, so sibling fields running at once never see each other's parent.
@@ -262,8 +267,9 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   exports `@Query` (a field source), and a service with REST and GraphQL imports both.
 - `@GraphqlResolver(Type?)` is the host (stereotype `resolver`, files `*.resolver.ts`); its type
   is the GraphQL type whose fields `@GraphqlField` resolves.
-- `@GraphqlQuery(name?)`, `@GraphqlMutation(name?)` and `@GraphqlField(name?)` are aliases of one
-  endpoint (`leyyo.graphql.GraphqlOperation`), so a method has only one of them. The name is the
+- `@GraphqlQuery(name?)`, `@GraphqlMutation(name?)`, `@GraphqlSubscription(name?)` and
+  `@GraphqlField(name?)` are aliases of one endpoint (`leyyo.graphql.GraphqlOperation`), so a method
+  has only one of them. A subscription method answers an async iterable of its events. The name is the
   method name by default and must be a GraphQL name.
 - Arguments and result come from `@Input` and `@Output`, as in HTTP. `resolversOf(cls)` lists the
   methods for the schema builder and the executor.
@@ -301,8 +307,9 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 
 - `@leyyo/entity-graphql` in `workspaces/graphql` of leyyo/entity-mono, next to
   `@leyyo/entity-http`; peers `@leyyo/entity` and `@leyyo/graphql`.
-- Written like `EntityController`: `class BikeResolver extends EntityResolver(Bike) {}`
-  serves every standard field; own fields go on the subclass, a standard one changes by
+- Written like `EntityController`:
+  `@GraphqlResolver(Bike) class BikeResolver extends EntityResolver(Bike) {}` serves every
+  standard field (the class keeps its own `@GraphqlResolver`, which makes it a resolver); own fields go on the subclass, a standard one changes by
   overriding its method.
 - GraphQL names, the entity's in camelCase: queries `bike(id)`, `bikes(limit, offset)`,
   `bikesFilter(where, orderBy, query, limit, offset)`, `bikeLookups(query, limit)`; mutations

@@ -10,6 +10,7 @@ import {
   graphqlErrors,
   isGraphqlValueType,
   originOf,
+  graphqlLazy,
   resolverClasses,
   resolverTypeOf,
   schemaBuilder,
@@ -69,7 +70,8 @@ export interface GraphqlFederation {
   enable(): () => void;
   /**
    * The subgraph's SDL, as `_service { sdl }` answers it: the schema of the resolvers (every
-   * loaded `@GraphqlResolver` by default) with `extend schema @link(...)` and the federation
+   * loaded `@GraphqlResolver` by default, and the root fields of the `@Lazy()` ones not loaded,
+   * from their records) with `extend schema @link(...)` and the federation
    * directives of their types and fields. Needs no running application, so a build step writes it
    * to a file (`leyyo-build schema`).
    * @throws {DeveloperError} `leyyo.graphql.federation.reference-without-type` for a
@@ -154,8 +156,11 @@ class GraphqlFederationImpl implements GraphqlFederation, GraphqlSchemaExtension
     };
   }
 
-  sdl(resolvers: readonly AnyClass[] = resolverClasses()): string {
-    return this._subgraph(schemaBuilder.build(resolvers), resolvers).sdl;
+  sdl(resolvers?: readonly AnyClass[]): string {
+    const classes = resolvers ?? resolverClasses();
+    // As the runtime does: the default takes the `@Lazy()` resolvers not loaded from their records.
+    const lazy = resolvers === undefined ? graphqlLazy.of(classes) : [];
+    return this._subgraph(schemaBuilder.build(classes, { lazy }), classes).sdl;
   }
 
   extend(schema: GraphQLSchema, tools: GraphqlExtensionTools): GraphQLSchema {

@@ -164,8 +164,10 @@ without a type or a second reference of one type.
 ## The SDL as a file
 
 `graphqlFederation.sdl(resolvers?)` returns the same SDL without a running application (every
-loaded `@GraphqlResolver` by default), for a build step or a registry of schemas (`rover subgraph
-publish`, `wgc subgraph publish`).
+loaded `@GraphqlResolver` by default, and the root fields of the `@Lazy()` resolvers not loaded,
+from their records, without importing them, as `_service { sdl }` has them; graphql-t251), for a
+build step or a registry of schemas (`rover subgraph publish`, `wgc subgraph publish`). A list
+given by hand takes no record.
 
 ## Composition
 

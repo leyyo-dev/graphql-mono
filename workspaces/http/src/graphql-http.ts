@@ -52,6 +52,7 @@ export interface GraphqlHttp {
    * the operation only when the HTTP server trusts it: its own setting wins (`isBaggageTrusted` of
    * `.http(...)`, else `SERVER_IS_BAGGAGE_TRUSTED`); without one `PROPAGATION_TRUSTED_KINDS` of
    * `@leyyo/core` decides (none by default). The trace context is read either way.
+   * @see GraphQL over HTTP
    * @throws {DeveloperError} `leyyo.graphql.no-server` when no HTTP server is attached.
    */
   mount(runtime: GraphqlRuntime, options?: GraphqlHttpOptions): readonly HttpProviderRoute[];
@@ -286,7 +287,10 @@ class GraphqlHttpImpl implements GraphqlHttp {
     }
   }
 
-  /** Whether the client asks only for `application/json`, the media type before GraphQL over HTTP. */
+  /**
+   * Whether the client asks only for `application/json`, the media type before GraphQL over HTTP.
+   * @see GraphQL over HTTP
+   */
   private _isLegacy(accept: string | undefined): boolean {
     if (accept === undefined || accept.includes('application/graphql-response+json')) {
       return false;

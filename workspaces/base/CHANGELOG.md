@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.46 (2026-12-14)
+
+Name the external standards the code follows with @see tags (common-155)
+
 ## 2.0.45 (2026-12-11)
 
 graphql: bounded propagated fields in tests

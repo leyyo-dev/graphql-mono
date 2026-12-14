@@ -138,7 +138,7 @@ const JSON_SCALAR = new GraphQLScalarType({
  * An integer beyond the 32 bits of GraphQL's `Int` (an amount, a counter, a Snowflake id), sent as
  * its decimal text so no client rounds it; read from a text or an integer, the input pipeline casts
  * it to the field's primitive (`bigint`, or a `number`).
- * @see GraphQL 3.5.1
+ * @see GraphQL (October 2021) 3.5.1
  */
 const LONG = new GraphQLScalarType({
   name: 'Long',
@@ -166,7 +166,10 @@ const JSON_SCHEMA_SCALARS: Readonly<Record<string, GraphQLScalarType>> = {
   boolean: GraphQLBoolean,
 };
 
-/** The limits of GraphQL's `Int`: a signed 32-bit integer. */
+/**
+ * The limits of GraphQL's `Int`: a signed 32-bit integer.
+ * @see GraphQL (October 2021) 3.5.1
+ */
 const INT_MIN = -(2 ** 31);
 const INT_MAX = 2 ** 31 - 1;
 
@@ -740,7 +743,7 @@ class SchemaBuild {
    * The scalar a format names for itself, with its `@specifiedBy`; one per name in a schema.
    * @throws {DeveloperError} `leyyo.graphql.scalar-name-taken` when a type of the schema or
    * another format has the name.
-   * @see GraphQL 3.13.4
+   * @see GraphQL (October 2021) 3.13.4
    */
   private _formatScalar(fqn: string, own: FormatScalar): GraphQLScalarType {
     const { name, specifiedBy, description } = own;

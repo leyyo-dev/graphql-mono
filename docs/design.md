@@ -125,7 +125,9 @@ order the builder met the types and hid the clash.
   already give, so every rule that has a `json-schema` part shows in GraphQL too.
 - A field shows: its `@Description`, then a line of its rules in words (`Length 3 to 50;
 Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on fields and
-  arguments; the default of a pipe (`Default(...)`) as the default of an input; and its JSON
+  arguments (the reason is `Use <use>` of `@Deprecated({ since, removeIn, use })` of `@leyyo/core`,
+  or the text given to the deprecated `@Deprecated` of `@leyyo/doc`; without either GraphQL's
+  `No longer supported`, graphql-242); the default of a pipe (`Default(...)`) as the default of an input; and its JSON
   Schema under `extensions.jsonSchema` for tools. A type shows the `@Description` of its class,
   a resolver field that of its method.
 - The rule line shows only what the rules add, not the keywords of the field's own type (a

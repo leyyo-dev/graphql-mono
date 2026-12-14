@@ -6,6 +6,7 @@ import {
   definePipe,
   defineValidator,
   defineView,
+  Deprecated,
   DeveloperError,
   Email,
   Dto,
@@ -23,7 +24,7 @@ import {
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { HttpList, HttpPagination, PageQuery } from '@leyyo/common-http';
-import { Deprecated, Description } from '@leyyo/doc';
+import { Description } from '@leyyo/doc';
 import {
   graphql,
   GraphQLSchema,
@@ -561,8 +562,7 @@ describe('rules and documents', () => {
       @Email()
       @Field('string')
       email!: string;
-      // eslint-disable-next-line @typescript-eslint/no-deprecated -- the reason text comes only from @Deprecated of @leyyo/doc until graphql reads `use` of the core's (graphql-242)
-      @Deprecated('Use email')
+      @Deprecated({ since: '2.4', removeIn: '3.0', use: 'email' })
       @Field('string | undefined')
       login?: string;
     }
@@ -572,8 +572,7 @@ describe('rules and documents', () => {
       @Description('Shown to others')
       @Field('string')
       name!: string;
-      // eslint-disable-next-line @typescript-eslint/no-deprecated -- the same decorator as above, without a reason
-      @Deprecated()
+      @Deprecated({ since: '2.4', removeIn: '3.0' })
       @Field('string | undefined')
       nick?: string;
     }

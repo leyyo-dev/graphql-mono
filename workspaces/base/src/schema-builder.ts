@@ -1,6 +1,7 @@
 import {
   classOfNode,
   contractNames,
+  deprecations,
   DeveloperError,
   fieldGuard,
   fieldsOf,
@@ -330,7 +331,7 @@ class SchemaBuild {
       args: this._args(endpoint.input),
       ...(endpoint.host === undefined
         ? {}
-        : this._docs(undefined, docOf(endpoint.host, endpoint.member).deprecated, {
+        : this._docs(undefined, this._deprecatedOf(endpoint.host, endpoint.member), {
             description: docOf(endpoint.host, endpoint.member).description,
           })),
       extensions: {
@@ -378,7 +379,7 @@ class SchemaBuild {
   ): GraphQLInputFieldConfig {
     const json = this._jsonOf(cls, owner, 'input', spec.name);
     const type = this._wireType(this._type(node, 'input'), json, node, spec) as GraphQLInputType;
-    const docs = this._docs(json, docOf(cls, spec.name).deprecated, {
+    const docs = this._docs(json, this._deprecatedOf(cls, spec.name), {
       base: this._json.input.of(node),
     });
     // A class field initializer, or the default of a pipe (`Default(...)`).
@@ -407,6 +408,19 @@ class SchemaBuild {
       this._jsonFields.set(key, fields);
     }
     return fields.get(field);
+  }
+
+  /**
+   * The deprecation of a member: the reason of `@Deprecated` of `@leyyo/doc` when it gives one,
+   * else `Use <use>` of `@Deprecated({ use })` of `@leyyo/core`, else `true` when either marks it.
+   */
+  private _deprecatedOf(cls: AnyClass, member: string): string | true | undefined {
+    const marked = docOf(cls, member).deprecated;
+    if (typeof marked === 'string') {
+      return marked;
+    }
+    const use = deprecations.of(cls, member)?.use;
+    return use === undefined ? marked : `Use ${use}`;
   }
 
   /**
@@ -924,7 +938,7 @@ class SchemaBuild {
           .map(({ spec, node: field }) => {
             const json = this._jsonOf(cls, node, 'output', spec.name);
             const type = this._wireType(this._type(field, 'output'), json, field, spec);
-            const docs = this._docs(json, docOf(cls, spec.name).deprecated, {
+            const docs = this._docs(json, this._deprecatedOf(cls, spec.name), {
               base: this._json.output.of(field),
             });
             return [

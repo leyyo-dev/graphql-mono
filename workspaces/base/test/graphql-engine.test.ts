@@ -18,11 +18,13 @@ import {
   Field,
   fieldGuard,
   ForbiddenError,
+  ServiceUnavailableError,
   generic,
   Inject,
   Injectable,
   Input,
   HIDDEN_ERROR_NAME,
+  logger,
   MapErrorTextSource,
   MultipleError,
   NoInput,
@@ -95,6 +97,15 @@ const guardDef = defineCheck({
 guardDef.setCallback(() => {
   calls.push('guard');
   return asl.find(USER) !== 'nobody';
+});
+
+const brokenCheckDef = defineCheck({
+  fqn: 'engine_test.BrokenCheck',
+  contexts: ['graphql'],
+  failure: ForbiddenError,
+});
+brokenCheckDef.setCallback(() => {
+  throw new ServiceUnavailableError();
 });
 
 const inputCheckDef = defineCheck({
@@ -495,6 +506,26 @@ describe('operations', () => {
       testMatch.like(refused.errors?.[0]?.extensions, { status: 403 });
     }
     testMatch.same(calls, ['identify', 'guard', 'identify', 'guard']);
+  });
+
+  test('[graphql-t243] a refused operation logs at debug for a 4xx and at error for a 5xx', async () => {
+    config.load({ sources: [testTool.source({ LOG_LEVEL: 'debug' }, 'env')] });
+    const records = logger.$testCapture();
+    const levelsOf = (message: string): string[] =>
+      records.filter((r) => r.message === message).map((r) => r.level);
+    const refused = await runtime('identify', 'guard').execute({ query: '{ tasks { id } }' });
+    testMatch.like(refused.errors?.[0]?.extensions, { status: 403 });
+    testMatch.same(levelsOf('operation refused'), ['debug']);
+    testMatch.same(levelsOf('operation failed'), []);
+    const broken = graphqlEngine.create({
+      resolvers: [TaskResolver],
+      container: new Container({ classes: [TaskResolver] }),
+      pipeline: new PipelineSettings().use(brokenCheckDef),
+    });
+    const failed = await broken.execute({ query: '{ tasks { id } }' });
+    testMatch.like(failed.errors?.[0]?.extensions, { status: 503 });
+    testMatch.same(levelsOf('operation failed'), ['error']);
+    testMatch.same(levelsOf('operation refused'), ['debug']);
   });
 
   test('[graphql-t40] answers syntax and validation errors without running anything', async () => {

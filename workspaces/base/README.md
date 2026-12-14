@@ -101,6 +101,47 @@ and waits at most one second for the source's own `return()`: a source stopped i
 (not at a `yield`) ends only when that await settles, so one that ignores the signal never keeps
 the transport waiting, but its own clean-up runs only when its await settles (graphql-t71).
 
+### Lazy resolvers
+
+A resolver of root fields may be `@Lazy()` of `@leyyo/core`: its file is imported on the first
+call of one of its fields, not at start.
+
+```ts
+@Fqn(FQN.of('ReportResolver'))
+@Lazy()
+@GraphqlResolver()
+export class ReportResolver {
+  @GraphqlQuery('reports')
+  @Input('velo.reports.ReportFilterDto')
+  @Output('velo.reports.ReportDto[]')
+  list(input: ReportFilterDto): Promise<ReportDto[]> { ... }
+}
+```
+
+The schema is built at start, so `leyyo gen` writes what it needs into the class's record
+(`src/leyyo.lazy.gen.ts`, kind `resolver`): each `@GraphqlQuery`, `@GraphqlMutation` and
+`@GraphqlSubscription` with its name, and the `@Input` / `@Output` of the method as written (a type
+name, not a class: the record holds literals); without them the signature of `types.json`, as for
+an eager resolver. `graphqlEngine.create()` (and `GraphqlHttpHost`, `GraphqlWsHost`) puts these
+fields into the schema; the first call loads the class, the calls meanwhile share the load, and
+from then on every call runs as on an eager resolver (graphql-t244, graphql-t249). A load that
+fails answers the field with a hidden error, logs `leyyo.graphql.lazy-load-failed`, and the next
+call loads again (graphql-t245).
+
+- The loaded class is compared with its record; a stale record (`leyyo gen` not run after the class
+  changed) is the developer warning `leyyo.core.lazy.stale.record`, and a field the class no longer
+  has with the same kind and name fails with `leyyo.graphql.lazy-field-missing` until the next
+  start. A class with a record imported before the start (`LEYYO_LAZY=off`) is served from its
+  class and only compared with its record (graphql-t246).
+- Root fields only: `@GraphqlResolver(Type)` takes a class, which a record cannot hold, and a
+  `@GraphqlField` in a record is `leyyo.graphql.lazy-field-resolver` at start (graphql-t247).
+- A lazy field never skips the app's security middleware: `@Public` is known only once the class
+  loads, so a `@Public` lazy resolver fails its load with `leyyo.graphql.lazy-public` (graphql-t248).
+- What the schema reads from the class itself is left out of a lazy field: its description and
+  deprecation (`@leyyo/doc`) and the federation directives of its methods.
+- A list given by hand, `graphqlEngine.create({ resolvers })` or `schemaBuilder.build(resolvers)`,
+  takes no record.
+
 Each event runs in a fork of the operation's context, whenever and wherever the transport reads
 it: its resolvers, its output cast and its field rules (`@CanView`, `@DenyView`) see the
 subscriber's caller, tenant and language, and two subscribers never see each other's (graphql-t230,

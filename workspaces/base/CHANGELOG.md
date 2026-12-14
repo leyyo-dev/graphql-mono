@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.48 (2026-12-14)
+
+Serve @Lazy() GraphQL resolvers from their records (common-1665)
+
 ## 2.0.47 (2026-12-14)
 
 Prove end to end what only unit tests covered (common-1392)

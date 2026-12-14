@@ -16,6 +16,7 @@ export {
   type GraphqlRuntime,
 } from './graphql-engine.ts';
 export { graphqlEnum, type GraphqlEnum } from './graphql-enum.ts';
+export { graphqlLazy, type GraphqlLazy, type GraphqlLazyResolver } from './graphql-lazy.ts';
 export { graphqlErrors, type GraphqlErrors } from './graphql-errors.ts';
 export { graphqlScalars, type GraphqlScalars } from './graphql-scalars.ts';
 export { graphqlSdl, type GraphqlSdl } from './graphql-sdl.ts';

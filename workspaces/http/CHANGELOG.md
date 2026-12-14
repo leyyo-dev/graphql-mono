@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.30 (2026-12-14)
+
+Serve @Lazy() GraphQL resolvers from their records (common-1665)
+
 ## 2.0.29 (2026-12-14)
 
 Name the external standards the code follows with @see tags (common-155)

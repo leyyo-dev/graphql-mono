@@ -1,5 +1,5 @@
 import { containerOf, Injectable, OnDrain, OnReady } from '@leyyo/core';
-import { graphqlEngine, resolverClasses } from '@leyyo/graphql';
+import { graphqlEngine, graphqlLazy, resolverClasses } from '@leyyo/graphql';
 import { HttpServerHost } from '@leyyo/server';
 import { graphqlWs, type GraphqlWsEndpoint } from './graphql-ws.ts';
 
@@ -22,7 +22,7 @@ export class GraphqlWsHost {
   @OnReady({ before: [HttpServerHost] })
   serve(): void {
     const container = containerOf(this);
-    if (resolverClasses(container).length === 0) {
+    if (resolverClasses(container).length === 0 && !graphqlLazy.isRecorded) {
       return;
     }
     const runtime = graphqlEngine.create({ container });

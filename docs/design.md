@@ -268,6 +268,33 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 - A field resolver reaches its parent object through the call's context (a token, with the
   executor).
 
+### Lazy resolvers (2026-12-14, common-1665)
+
+- The schema is built at start, so a `@Lazy()` resolver's record carries what the schema reads of
+  its methods: `leyyo gen` (`LAZY_KINDS` of leyyo/cli-mono) records `@GraphqlQuery`,
+  `@GraphqlMutation`, `@GraphqlSubscription`, `@GraphqlField`, `@Input` and `@Output` as written,
+  `{ options, methods: [{ member, decorator, args }] }` under the kind `resolver`; a method without
+  `@Input` / `@Output` takes its types from `types.json` by `{FQN}.{member}`
+  (`typeRecords.handler`), as an eager one takes them from its class. `recordedResolversOf` turns a
+  record into endpoints without a `host` (`lazy` names the class).
+- Root fields only: the type of `@GraphqlResolver(Type)` is a class, which a record of literals
+  cannot name (`leyyo gen` reports its options as not literal); a recorded `@GraphqlField` fails the
+  start.
+- The engine makes one `lazyHost` of `@leyyo/core` per lazy resolver and runtime; the first call
+  of a field loads the class, then each recorded field gets the resolve function an eager class
+  would give it (compiled plan, `unsecuredResolvers`, subscriptions). A field the loaded class no
+  longer has with the same kind and name fails with a hidden error until the next start.
+- Whether an operation skips the app's security is decided before it runs from the schema, so a
+  lazy field counts as not public, and a `@Public` lazy class fails its load
+  (`leyyo.graphql.lazy-public`) instead of being secured otherwise than it says.
+- The record holds the decorators as written, the class only what they stored (`@GraphqlQuery()`
+  and `@GraphqlQuery('orders')` on `orders` store alike), so `graphqlLazy.verify` compares what the
+  schema reads of both (member, kind, name, argument and result types) and hands a stale one to
+  `lazyRecords.verify` for core's warning.
+- Records join only the default resolvers of `graphqlEngine.create()` (those of the container); a
+  list given by hand takes none. Descriptions, deprecations and federation directives come from
+  the class, so a lazy field has none.
+
 ### Entity resolvers (2026-11-06, built in leyyo/entity-mono 4.1.33)
 
 - `@leyyo/entity-graphql` in `workspaces/graphql` of leyyo/entity-mono, next to

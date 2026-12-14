@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.29 (2026-12-14)
+
+Serve @Lazy() GraphQL resolvers from their records (common-1665)
+
 ## 2.0.28 (2026-12-11)
 
 graphql: bounded propagated fields in tests

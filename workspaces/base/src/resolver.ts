@@ -294,8 +294,13 @@ export function isGraphqlValueType(cls: AnyClass): boolean {
 
 /** One resolver method, as the schema builder and the executor see it. */
 export interface GraphqlEndpoint {
-  /** The `@GraphqlResolver` class of the method. */
-  readonly host: AnyClass;
+  /**
+   * The `@GraphqlResolver` class of the method; `undefined` for a field of a `@Lazy()` resolver
+   * read from its record (`lazy`), whose class loads on the first call of one of its fields.
+   */
+  readonly host: AnyClass | undefined;
+  /** The FQN of the `@Lazy()` resolver whose record gave the endpoint; left out for a class's. */
+  readonly lazy?: string;
   readonly member: string;
   readonly kind: GraphqlOperationKind;
   /** The field name in the schema. */
@@ -439,4 +444,123 @@ export function resolverTypeOf(cls: AnyClass): AnyClass | undefined {
  */
 export function resolverClasses(container: Container = globalContainer): readonly AnyClass[] {
   return container.classesBy(resolverDef);
+}
+
+/** The kind of the records of `@Lazy()` resolvers (`lazyRecords.of`), as `leyyo gen` writes it. */
+export const LAZY_RESOLVER_KIND = 'resolver';
+
+/**
+ * A method decorator in the record of a `@Lazy()` resolver, as `leyyo gen` writes it: the member,
+ * the decorator's name and its arguments as written
+ * (`{ member: 'orders', decorator: 'Output', args: ['OrderDto[]'] }`).
+ */
+interface RecordedMethod {
+  readonly member: string;
+  readonly decorator?: string;
+  readonly args: readonly unknown[];
+}
+
+/** The root kinds of the operation decorators a record names; `@GraphqlField` is refused. */
+const RECORDED_KINDS: Readonly<Record<string, GraphqlOperationKind>> = {
+  GraphqlQuery: 'query',
+  GraphqlMutation: 'mutation',
+  GraphqlSubscription: 'subscription',
+  GraphqlField: 'field',
+};
+
+/**
+ * The root fields of a `@Lazy()` resolver from its record (`LAZY_RESOLVER_KIND`), without its
+ * class: the kind and the name of each `@GraphqlQuery`, `@GraphqlMutation` and
+ * `@GraphqlSubscription` method, its arguments from `@Input` (else the recorded signature of
+ * `types.json`, as `resolversOf` reads them) and its result from `@Output` (or the signature). The
+ * endpoints carry no `host`, and `lazy` names the class; sorted by member, as the record is.
+ * @throws {DeveloperError} `leyyo.graphql.lazy-field-resolver` for a `@GraphqlField` (a lazy
+ * resolver resolves root fields only), `leyyo.graphql.lazy-no-fields` for a record without an
+ * operation, and `leyyo.graphql.invalid-name`, `leyyo.graphql.name-repeated` as `resolversOf`.
+ */
+export function recordedResolversOf(fqn: string, data: unknown): readonly GraphqlEndpoint[] {
+  const methods = (data as { readonly methods?: readonly RecordedMethod[] } | undefined)?.methods;
+  const byMember = new Map<string, RecordedMethod[]>();
+  for (const m of methods ?? []) {
+    byMember.set(m.member, [...(byMember.get(m.member) ?? []), m]);
+  }
+  const typeOf = (
+    decorators: readonly RecordedMethod[],
+    member: string,
+    io: 'Input' | 'Output',
+  ): TypeNode | undefined => {
+    const written = decorators.find((d) => d.decorator === io)?.args[0] as TypeInput | undefined;
+    if (written !== undefined) {
+      return toNode(written);
+    }
+    const recorded = typeRecords.handler(`${fqn}.${member}`)?.[io === 'Input' ? 'input' : 'output'];
+    return recorded === undefined || NO_VALUE.has(recorded) ? undefined : toNode(recorded);
+  };
+  const endpoints: GraphqlEndpoint[] = [];
+  const seen = new Set<string>();
+  for (const [member, decorators] of byMember) {
+    const operation = decorators.find(
+      (d) => d.decorator !== undefined && d.decorator in RECORDED_KINDS,
+    );
+    const kind =
+      operation?.decorator === undefined ? undefined : RECORDED_KINDS[operation.decorator];
+    if (operation === undefined || kind === undefined) {
+      continue;
+    }
+    if (kind === 'field') {
+      throw new DeveloperError(
+        'leyyo.graphql.lazy-field-resolver',
+        `The lazy resolver ${fqn} has the field resolver ${member}; a @Lazy() resolver resolves root fields only`,
+        {
+          resolver: fqn,
+          member,
+          hint: 'The schema is built at start from the record of a @Lazy() resolver, without its class; the type a @GraphqlField belongs to is a class (@GraphqlResolver(Order)), which a record cannot name.',
+          fix: `Move ${member} to an eager @GraphqlResolver(Type) class, and keep only @GraphqlQuery, @GraphqlMutation and @GraphqlSubscription methods in ${fqn}.`,
+        },
+      );
+    }
+    const [given] = operation.args;
+    const name = typeof given === 'string' ? given : member;
+    checkName(name, kind);
+    const key = `${kind}:${name}`;
+    if (seen.has(key)) {
+      throw new DeveloperError(
+        'leyyo.graphql.name-repeated',
+        `${fqn} gives the ${kind} field '${name}' twice`,
+        {
+          target: fqn,
+          kind,
+          name,
+          hint: 'A type has one field per name; two methods giving the same name would leave it unclear which one resolves it.',
+          fix: `Rename one of the methods, or give it another field name: @${DECORATORS[kind]}('otherName').`,
+        },
+      );
+    }
+    seen.add(key);
+    const output = typeOf(decorators, member, 'Output');
+    endpoints.push({
+      host: undefined,
+      lazy: fqn,
+      member,
+      kind,
+      name,
+      parent: undefined,
+      input: typeOf(decorators, member, 'Input'),
+      output,
+      result: output,
+      isBatch: false,
+    });
+  }
+  if (endpoints.length === 0) {
+    throw new DeveloperError(
+      'leyyo.graphql.lazy-no-fields',
+      `The record of the lazy resolver ${fqn} has no @GraphqlQuery, @GraphqlMutation or @GraphqlSubscription`,
+      {
+        resolver: fqn,
+        hint: 'The fields of a @Lazy() resolver are put into the schema at start from its record, before its class is loaded; without one it would never run.',
+        fix: 'Give the class a @GraphqlQuery, @GraphqlMutation or @GraphqlSubscription method and run leyyo gen; never edit src/leyyo.lazy.gen.ts by hand.',
+      },
+    );
+  }
+  return endpoints;
 }

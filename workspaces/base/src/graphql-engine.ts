@@ -14,14 +14,18 @@ import {
   fieldGuard,
   HandlerContext,
   type HandlerPlan,
+  lazyHost,
+  type LazyHost,
   logger,
   pipeline as globalPipeline,
   PipelineSettings,
   registry,
+  setupError,
   toErrorResult,
   type Token,
   type TraceSpan,
   tracing,
+  type UnitLoadOptions,
 } from '@leyyo/core';
 import {
   experimentalExecuteIncrementally,
@@ -55,7 +59,8 @@ import { IntrospectionOffError } from './introspection-off.error.ts';
 import { QueryTooDeepError } from './query-too-deep.error.ts';
 import { QueryTooLargeError } from './query-too-large.error.ts';
 import { QueryTooLongError } from './query-too-long.error.ts';
-import { resolverClasses, type GraphqlEndpoint } from './resolver.ts';
+import { graphqlLazy, type GraphqlLazyResolver } from './graphql-lazy.ts';
+import { resolverClasses, resolversOf, type GraphqlEndpoint } from './resolver.ts';
 import { schemaBuilder } from './schema-builder.ts';
 import { unsecuredResolvers } from './unsecured-resolvers.ts';
 
@@ -208,6 +213,12 @@ interface Parents {
 }
 
 const CONTEXT = 'graphql';
+
+/** An endpoint read from its class. */
+type ClassEndpoint = GraphqlEndpoint & { readonly host: AnyClass };
+
+/** The resolve functions of a loaded `@Lazy()` resolver, by member. */
+type LazyFields = ReadonlyMap<string, GraphQLFieldResolver<unknown, unknown>>;
 
 /** The root type of the fields of an operation kind; a field resolver's is its parent's. */
 const ROOT_TYPES: Readonly<Record<string, string>> = {
@@ -426,38 +437,68 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       durationLimits: this._settings.durationLimits,
       ...(this._settings.onDuration === undefined ? {} : { onDuration: this._settings.onDuration }),
     });
-    const compile = (endpoint: GraphqlEndpoint): HandlerPlan =>
+    const compile = (endpoint: ClassEndpoint): HandlerPlan =>
       compileHandler(endpoint.host, endpoint.member, {
         pipeline: resolverSettings,
         joinScope: true,
         ...(options.container === undefined ? {} : { container: options.container }),
       });
     const resolvers = options.resolvers ?? resolverClasses(options.container);
+    // The `@Lazy()` resolvers join the resolvers of the application, never a list given by hand.
+    const lazy = options.resolvers === undefined ? graphqlLazy.of(resolvers) : [];
     // The app's middleware runs once per operation; a resolver is secured by it or by its own.
     const appMiddleware = this._appMiddleware(false);
+    const fieldResolver = (endpoint: ClassEndpoint): GraphQLFieldResolver<unknown, unknown> => {
+      const plan = compile(endpoint);
+      const field = `${ROOT_TYPES[endpoint.kind] ?? endpoint.parent?.name ?? endpoint.host.name}.${endpoint.name}`;
+      const closed = unsecuredResolvers.check({
+        cls: endpoint.host,
+        member: endpoint.member,
+        field,
+        middleware: [...appMiddleware, ...plan.middleware],
+      });
+      const own =
+        closed !== undefined
+          ? this._closed(closed, field)
+          : endpoint.kind === 'subscription'
+            ? this._subscriber(plan)
+            : endpoint.isBatch
+              ? this._batchResolver(plan, endpoint.parent)
+              : this._resolver(plan, endpoint.parent);
+      const fn =
+        endpoint.parent !== undefined && fieldGuard.mayHide(endpoint.parent, endpoint.name)
+          ? this._guarded(endpoint.parent, endpoint.name, own)
+          : own;
+      this._public.set(fn, this._isPublicMethod(endpoint.host, endpoint.member));
+      return fn;
+    };
+    const hosts = new Map(lazy.map((l) => [l.fqn, this._lazyHost(l, fieldResolver)] as const));
+    for (const host of hosts.values()) {
+      host.check();
+    }
+    const load = options.container === undefined ? {} : { container: options.container };
     const built = schemaBuilder.build(resolvers, {
+      lazy,
       resolve: (endpoint) => {
-        const plan = compile(endpoint);
-        const field = `${ROOT_TYPES[endpoint.kind] ?? endpoint.parent?.name ?? endpoint.host.name}.${endpoint.name}`;
-        const closed = unsecuredResolvers.check({
-          cls: endpoint.host,
-          member: endpoint.member,
-          field,
-          middleware: [...appMiddleware, ...plan.middleware],
-        });
-        const own =
-          closed !== undefined
-            ? this._closed(closed, field)
-            : endpoint.kind === 'subscription'
-              ? this._subscriber(plan)
-              : endpoint.isBatch
-                ? this._batchResolver(plan, endpoint.parent)
-                : this._resolver(plan, endpoint.parent);
-        const fn =
-          endpoint.parent !== undefined && fieldGuard.mayHide(endpoint.parent, endpoint.name)
-            ? this._guarded(endpoint.parent, endpoint.name, own)
-            : own;
-        this._public.set(fn, this._isPublicMethod(endpoint.host, endpoint.member));
+        const host = endpoint.lazy === undefined ? undefined : hosts.get(endpoint.lazy);
+        if (endpoint.host !== undefined) {
+          return fieldResolver({ ...endpoint, host: endpoint.host });
+        }
+        if (host === undefined) {
+          // Only the records of `graphqlLazy.of` give endpoints without a class.
+          throw new DeveloperError(
+            'leyyo.graphql.lazy-unknown',
+            `The field ${endpoint.name} has neither a resolver class nor a lazy resolver`,
+            {
+              member: endpoint.member,
+              hint: 'Only the records of @Lazy() resolvers give fields without a class, and the engine loads each of them.',
+              fix: 'Build the schema through graphqlEngine.create(); never pass endpoints without a class by hand.',
+            },
+          );
+        }
+        // Its class is not loaded, so `@Public` is not known: the app's security runs for it.
+        const fn = this._lazyResolver(endpoint, host, load);
+        this._public.set(fn, false);
         return fn;
       },
     });
@@ -491,6 +532,149 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
   private _isPublicMethod(host: AnyClass, member: string): boolean {
     const marks = registry.decoratorsOf(host, { tags: ['opens-security'] });
     return marks.some((m) => m.member === undefined || m.member === member);
+  }
+
+  /**
+   * The load of a `@Lazy()` resolver through `lazyHost` of `@leyyo/core`: once its class is
+   * imported, the resolve functions of its recorded fields, made as those of a loaded class.
+   * @throws {DeveloperError} `leyyo.graphql.lazy-not-a-resolver`, `leyyo.graphql.lazy-public`
+   * and the errors of `resolversOf` and `compileHandler`, from its load.
+   */
+  private _lazyHost(
+    lazy: GraphqlLazyResolver,
+    fieldResolver: (endpoint: ClassEndpoint) => GraphQLFieldResolver<unknown, unknown>,
+  ): LazyHost<LazyFields> {
+    return lazyHost<LazyFields>(lazy.fqn, {
+      errors: {
+        invalid: (resolver) =>
+          new DeveloperError(
+            'leyyo.graphql.invalid-resolver',
+            `Invalid FQN of a lazy GraphQL resolver: ${resolver}`,
+            {
+              resolver,
+              hint: 'A @Lazy() resolver is known by the FQN of its class, the entry of the unit its record defines; the FQN is a dotted name.',
+              fix: 'Give the class its FQN (@Fqn(FQN)) and run leyyo gen; never edit src/leyyo.lazy.gen.ts by hand.',
+            },
+          ),
+        unlisted: (resolver) =>
+          setupError(
+            'leyyo.graphql.lazy-without-unit',
+            `The lazy GraphQL resolver ${resolver} is the entry of no unit`,
+            {
+              resolver,
+              hint: 'A @Lazy() resolver is imported through the catalog of @leyyo/core, which finds its file by the entry of the unit its record defines; no defined unit lists the FQN.',
+              fix: 'Import src/leyyo.lazy.gen.ts in the entry of the application, and run leyyo gen.',
+            },
+          ),
+        loadFailed: (e, resolver) =>
+          DeveloperError.from(e, `The lazy GraphQL resolver ${resolver} could not be loaded`, {
+            $code: 'leyyo.graphql.lazy-load-failed',
+            resolver,
+            hint: 'A @Lazy() resolver is imported when the first call of one of its fields comes; the import failed (a missing module, an error at its top level, a dependency of the unit). The field is answered with a hidden error and the next call loads again.',
+            fix: `Check that the file of ${resolver} loads on its own, and run leyyo gen.`,
+          }),
+      },
+      prepare: (target, fqn) => this._prepareLazy(target, fqn, lazy, fieldResolver),
+      onLoaded: (_loaded, loadMs) => {
+        log.info('lazy GraphQL resolver loaded', { resolver: lazy.fqn, loadMs });
+      },
+    });
+  }
+
+  /**
+   * The resolve functions of a loaded `@Lazy()` resolver class, for the fields of its record that
+   * it still has with the same kind and name; its record is compared with it (a stale one warns).
+   * @throws {DeveloperError} `leyyo.graphql.lazy-not-a-resolver`, `leyyo.graphql.lazy-public`.
+   */
+  private _prepareLazy(
+    target: object,
+    fqn: string,
+    lazy: GraphqlLazyResolver,
+    fieldResolver: (endpoint: ClassEndpoint) => GraphQLFieldResolver<unknown, unknown>,
+  ): LazyFields {
+    const cls = target as AnyClass;
+    if (typeof target !== 'function' || !resolverClasses().includes(cls)) {
+      throw new DeveloperError(
+        'leyyo.graphql.lazy-not-a-resolver',
+        `The lazy GraphQL resolver ${fqn} is not a class of @GraphqlResolver`,
+        {
+          resolver: fqn,
+          hint: 'The record of a @Lazy() resolver names its resolver class; the catalog gave a target with that FQN which is no resolver.',
+          fix: `@Fqn('${fqn}')\n@Lazy()\n@GraphqlResolver()\nexport class OrderResolver { @GraphqlQuery() orders() { ... } }`,
+        },
+      );
+    }
+    const opened = lazy.endpoints
+      .filter((e) => this._isPublicMethod(cls, e.member))
+      .map((e) => e.member);
+    if (opened.length > 0) {
+      throw new DeveloperError(
+        'leyyo.graphql.lazy-public',
+        `The lazy GraphQL resolver ${fqn} is @Public: ${opened.join(', ')}`,
+        {
+          resolver: fqn,
+          members: opened,
+          hint: 'Whether an operation skips the security middleware of the application is decided before it runs, from the schema built at start; the @Public of a @Lazy() resolver is known only once its class loads.',
+          fix: `Leave @Lazy() off ${fqn}, or @Public off it.`,
+        },
+      );
+    }
+    graphqlLazy.verify(cls);
+    const endpoints = resolversOf(cls);
+    const fields = new Map<string, GraphQLFieldResolver<unknown, unknown>>();
+    for (const recorded of lazy.endpoints) {
+      const endpoint = endpoints.find(
+        (e) => e.member === recorded.member && e.kind === recorded.kind && e.name === recorded.name,
+      );
+      if (endpoint !== undefined) {
+        fields.set(recorded.member, fieldResolver({ ...endpoint, host: cls }));
+      }
+    }
+    return fields;
+  }
+
+  /**
+   * The resolve (or subscribe) function of a field of a `@Lazy()` resolver: the first call loads
+   * its class (the calls meanwhile share the load), then every call runs the resolver of the loaded
+   * class. A class that did not load, or no longer has the field (a stale record), fails the call
+   * with a hidden error and the log names the problem; the next call loads again.
+   */
+  private _lazyResolver(
+    endpoint: GraphqlEndpoint,
+    host: LazyHost<LazyFields>,
+    load: UnitLoadOptions,
+  ): GraphQLFieldResolver<unknown, unknown> {
+    return async (source, args, context, info) => {
+      let fields: LazyFields;
+      try {
+        fields = await host.load(load);
+      } catch (e) {
+        log.error('a lazy GraphQL resolver could not be loaded', e, {
+          resolver: host.fqn,
+          field: this._fieldOf(info),
+        });
+        throw graphqlErrors.from(e);
+      }
+      const resolve = fields.get(endpoint.member);
+      if (resolve === undefined) {
+        const stale = new DeveloperError(
+          'leyyo.graphql.lazy-field-missing',
+          `The lazy GraphQL resolver ${host.fqn} no longer resolves ${this._fieldOf(info)}`,
+          {
+            resolver: host.fqn,
+            member: endpoint.member,
+            hint: 'The schema was built at start from the record of the @Lazy() resolver; its class has no such method of the same kind and name any more (a stale record).',
+            fix: 'Run leyyo gen (npm run dev runs it on every change) and start again.',
+          },
+        );
+        log.error('a lazy GraphQL resolver could not be loaded', stale, {
+          resolver: host.fqn,
+          field: this._fieldOf(info),
+        });
+        throw graphqlErrors.from(stale);
+      }
+      return resolve(source, args, context, info);
+    };
   }
 
   execute(

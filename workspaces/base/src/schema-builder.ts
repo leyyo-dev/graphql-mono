@@ -61,6 +61,7 @@ import {
   type GraphqlEndpoint,
 } from './resolver.ts';
 import { graphqlUnions } from './graphql-unions.ts';
+import type { GraphqlLazyResolver } from './graphql-lazy.ts';
 
 /** Options of `schemaBuilder.build`. */
 export interface SchemaBuildOptions {
@@ -69,6 +70,12 @@ export interface SchemaBuildOptions {
    * for documents and tests). The executor gives one that runs the method's handler plan.
    */
   readonly resolve?: (endpoint: GraphqlEndpoint) => GraphQLFieldResolver<unknown, unknown>;
+  /**
+   * The `@Lazy()` resolvers whose classes are not loaded (`graphqlLazy.of`): their root fields
+   * come from their records, without a description or a deprecation (those are read from the
+   * class).
+   */
+  readonly lazy?: readonly GraphqlLazyResolver[];
 }
 
 /** Builds the GraphQL schema of a service from its resolver classes. */
@@ -249,7 +256,10 @@ class SchemaBuild {
   }
 
   schema(): GraphQLSchema {
-    const endpoints = this._resolvers.flatMap((cls) => resolversOf(cls));
+    const endpoints = [
+      ...this._resolvers.flatMap((cls) => resolversOf(cls)),
+      ...(this._options.lazy ?? []).flatMap((l) => l.endpoints),
+    ];
     for (const endpoint of endpoints) {
       if (endpoint.parent !== undefined) {
         const own = this._fields.get(endpoint.parent) ?? [];
@@ -318,10 +328,17 @@ class SchemaBuild {
           ? JSON_SCALAR
           : (this._nullable(this._type(endpoint.result, 'output')) as GraphQLOutputType),
       args: this._args(endpoint.input),
-      ...this._docs(undefined, docOf(endpoint.host, endpoint.member).deprecated, {
-        description: docOf(endpoint.host, endpoint.member).description,
-      }),
-      extensions: { leyyo: { host: endpoint.host, member: endpoint.member } },
+      ...(endpoint.host === undefined
+        ? {}
+        : this._docs(undefined, docOf(endpoint.host, endpoint.member).deprecated, {
+            description: docOf(endpoint.host, endpoint.member).description,
+          })),
+      extensions: {
+        leyyo:
+          endpoint.host === undefined
+            ? { member: endpoint.member }
+            : { host: endpoint.host, member: endpoint.member },
+      },
       ...(this._options.resolve === undefined
         ? {}
         : endpoint.kind === 'subscription'

@@ -231,6 +231,24 @@ id: 3, $status: 404 }`, as in an HTTP body: `reviveError` of a caller reads `$st
 it does not know). A field resolver reads its parent with
 `graphqlEngine.parentOf(ctx)`.
 
+A 5xx keeps its message and its `items` only when its class is shown
+(`@ErrorDef({ isShown: true })`), as in an HTTP answer. `graphqlErrors.addFilter(filter)` changes
+the errors every transport answers, as `httpErrorFilters.add(...)` does for HTTP: a filter gets
+`{ error, status, body, standard }` and gives its own `GraphQLError` (keep `error` as its `cause`)
+or `undefined` to let the next one answer; one that throws is logged and skipped
+(graphql-t252, graphql-t253).
+
+```ts
+graphqlErrors.addFilter(({ error, standard, status }) =>
+  status === 503
+    ? new GraphQLError('Try again later', {
+        cause: error,
+        extensions: { ...standard.extensions, retryAfterSeconds: 30 },
+      })
+    : undefined,
+);
+```
+
 `runtime.subscribe(request)` starts a subscription the same way (the app's middleware once, when
 it starts) and gives its events, one `ExecutionResult` each; it runs any other operation like
 `execute`. `execute` refuses a subscription: subscriptions run over WebSocket

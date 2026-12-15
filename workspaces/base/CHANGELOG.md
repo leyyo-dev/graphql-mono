@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.50 (2026-12-16)
+
+GraphQL error filters; a shown 5xx keeps its message and items (graphql-9)
+
 ## 2.0.49 (2026-12-14)
 
 Take the deprecation reason from use of core's @Deprecated (graphql-242)

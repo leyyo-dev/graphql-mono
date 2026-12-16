@@ -338,6 +338,8 @@ keeps it open. Leyyo's own resolvers (an FQN starting with `leyyo.`) are not che
 | `GRAPHQL_MAX_COST`                        | `10000`                                                                           | highest cost of an operation                                |
 | `GRAPHQL_INTROSPECTION`                   | on only with `IS_LOCAL` or a stated `development` (`DEPLOY_ENV`, else `NODE_ENV`) | `__schema` and `__type`                                     |
 | `GRAPHQL_SHOULD_CLOSE_UNSECURED_HANDLERS` | `true`                                                                            | closes resolvers without security in production and staging |
+| `GRAPHQL_PERSISTED_QUERIES`               | `true`                                                                            | automatic persisted queries                                 |
+| `GRAPHQL_PERSISTED_MAX_QUERIES`           | `1000`                                                                            | most queries kept for their hashes                          |
 
 An operation beyond them is refused before anything runs, with no `data` (400 over HTTP):
 `QueryTooDeepError` (`depth`, `maxDepth`), `QueryTooLargeError` (`fields`, `maxFields`),
@@ -352,6 +354,22 @@ scalar or an enum weighs 1, a resolver may give its own weight (`@GraphqlQuery({
 of a field (a literal, a variable or the variable's default) multiplies the cost of what is asked
 below it, also through a page (`orders(limit: 100) { items { customer { name } } }` costs
 1 + 100 × 2). The schema's own fields cost nothing, and each fragment is measured once.
+
+## Persisted queries
+
+Automatic persisted queries, as Apollo's clients send them (`createPersistedQueryLink`): the
+client sends `extensions.persistedQuery` with `version: 1` and `sha256Hash`, the hex SHA-256 of
+the query's text, without the text. A hash the process does not hold is answered with
+`PersistedQueryNotFoundError` (400, message `PersistedQueryNotFound`, which the client looks for);
+the client sends the hash and the text, the process checks the hash
+(`PersistedQueryMismatchError` when it is not the text's) and keeps the text for it, the least used
+forgotten first past `GRAPHQL_PERSISTED_MAX_QUERIES`. A `GET` of the hash alone
+(`?extensions={...}`) is then short and can be cached in front of the service. They decide nothing
+about which queries run: any query is still taken with its text, and every limit above applies
+to it. With `GRAPHQL_PERSISTED_QUERIES=false` a hash alone is `PersistedQueryNotSupportedError`
+(message `PersistedQueryNotSupported`) and a text with a hash runs as a plain query. Each process
+keeps its own queries; a client sent to another pod sends the text once more. The HTTP transport
+reads them (`persistedQueries.resolve`); WebSocket operations send their text.
 
 ## Enum names
 

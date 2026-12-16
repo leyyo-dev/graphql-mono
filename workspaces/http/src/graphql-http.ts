@@ -16,6 +16,7 @@ import {
   graphqlLanguage,
   MutationOverGetError,
   OperationInvalidError,
+  persistedQueries,
   type GraphqlCallLanguage,
   type GraphqlPayload,
   type GraphqlRequest,
@@ -180,7 +181,13 @@ class GraphqlHttpImpl implements GraphqlHttp {
         : isRecord(request.body)
           ? request.body
           : {};
-    const { query, variables, operationName } = fields;
+    const { variables, operationName } = fields;
+    // A hash of a query instead of its text (automatic persisted queries, graphql-7).
+    const persisted = persistedQueries.resolve(fields['query'], fields['extensions']);
+    if (persisted !== undefined && 'error' in persisted) {
+      return this._refuse(persisted.error);
+    }
+    const query = persisted === undefined ? fields['query'] : persisted.query;
     if (typeof query !== 'string' || query === '') {
       return this._refuse(new OperationInvalidError({ field: 'query', expected: 'a text' }));
     }
@@ -254,7 +261,9 @@ class GraphqlHttpImpl implements GraphqlHttp {
     return { ...headers, 'Content-Language': locale, Vary: 'Accept-Language' };
   }
 
-  /** The fields of a `GET`: `query`, `operationName` and `variables` (JSON text). */
+  /**
+   * The fields of a `GET`: `query`, `operationName`, `variables` and `extensions` (JSON text).
+   */
   private _fromQuery(
     query: Readonly<Record<string, string | readonly string[]>>,
   ): Record<string, unknown> {
@@ -262,17 +271,23 @@ class GraphqlHttpImpl implements GraphqlHttp {
       const value = query[name];
       return typeof value === 'string' ? value : value?.[0];
     };
-    const variables = one('variables');
-    let parsed: unknown = undefined;
-    if (variables !== undefined) {
-      try {
-        parsed = JSON.parse(variables) as unknown;
-      } catch {
-        // Not JSON: refused as variables that are not an object.
-        parsed = variables;
+    const json = (text: string | undefined): unknown => {
+      if (text === undefined) {
+        return undefined;
       }
-    }
-    return { query: one('query'), operationName: one('operationName'), variables: parsed };
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        // Not JSON: refused as a value that is not an object.
+        return text;
+      }
+    };
+    return {
+      query: one('query'),
+      operationName: one('operationName'),
+      variables: json(one('variables')),
+      extensions: json(one('extensions')),
+    };
   }
 
   /** Whether a `GET` asks for a mutation; a query that does not parse is left to the runtime. */

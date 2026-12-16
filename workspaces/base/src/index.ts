@@ -61,6 +61,14 @@ export {
 export { IntrospectionOffError } from './introspection-off.error.ts';
 export { MutationOverGetError } from './mutation-over-get.error.ts';
 export { OperationInvalidError } from './operation-invalid.error.ts';
+export { PersistedQueryMismatchError } from './persisted-query-mismatch.error.ts';
+export { PersistedQueryNotFoundError } from './persisted-query-not-found.error.ts';
+export { PersistedQueryNotSupportedError } from './persisted-query-not-supported.error.ts';
+export {
+  persistedQueries,
+  type PersistedQueries,
+  type PersistedQueryResult,
+} from './persisted-queries.ts';
 export { QueryTooDeepError } from './query-too-deep.error.ts';
 export { QueryTooCostlyError } from './query-too-costly.error.ts';
 export { QueryTooLargeError } from './query-too-large.error.ts';

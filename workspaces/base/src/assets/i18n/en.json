@@ -7,6 +7,9 @@
     "QueryTooLongError": "The operation has more than {{maxTokens}} tokens",
     "IntrospectionOffError": "Introspection is off",
     "OperationInvalidError": "The {{field}} of the request must be {{expected}}",
-    "MutationOverGetError": "A mutation is sent with POST"
+    "MutationOverGetError": "A mutation is sent with POST",
+    "PersistedQueryNotFoundError": "PersistedQueryNotFound",
+    "PersistedQueryNotSupportedError": "PersistedQueryNotSupported",
+    "PersistedQueryMismatchError": "The query does not have the hash sent with it"
   }
 }

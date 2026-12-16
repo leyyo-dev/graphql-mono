@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.32 (2026-12-16)
+
+Automatic persisted queries over HTTP (graphql-7)
+
 ## 2.0.31 (2026-12-14)
 
 Raise the @leyyo/graphql floor of the hosts to the version with graphqlLazy

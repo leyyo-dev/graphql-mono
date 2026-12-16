@@ -41,4 +41,18 @@ export class GraphqlConfig {
    */
   @Field('boolean')
   shouldCloseUnsecuredHandlers = true;
+  /**
+   * Automatic persisted queries (`GRAPHQL_PERSISTED_QUERIES`, on by default): a client may send
+   * the SHA-256 hash of a query (`extensions.persistedQuery`) instead of its text once the process
+   * holds it. They save the bytes of a long query and let a `GET` of it be cached; they decide
+   * nothing about which queries run (any query is still taken with its text).
+   */
+  @Field('boolean')
+  persistedQueries = true;
+  /**
+   * The most queries held for their hashes (`GRAPHQL_PERSISTED_MAX_QUERIES`), the least used one
+   * forgotten first; each is at most `GRAPHQL_MAX_TOKENS` long.
+   */
+  @Field('leyyo.core.Integer')
+  persistedMaxQueries = 1000;
 }

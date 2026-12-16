@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import {
@@ -28,6 +29,7 @@ import {
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   graphqlEngine,
+  persistedQueries,
   GraphqlMutation,
   GraphqlQuery,
   GraphqlResolver,
@@ -132,6 +134,7 @@ afterEach(() => {
   errorTexts.$testReset();
   callLanguage.$testReset();
   provider.$testClear('http-server');
+  persistedQueries.$testReset();
 });
 
 describe('endpoint', () => {
@@ -612,5 +615,81 @@ describe('Content-Language', () => {
     });
     assert.equal(plain.status, 200);
     assert.equal(plain.headers['Content-Language'], undefined);
+  });
+});
+
+describe('persisted queries (graphql-7)', () => {
+  const query = '{ hello }';
+  const sha256Hash = createHash('sha256').update(query).digest('hex');
+  const extensions = { persistedQuery: { version: 1, sha256Hash } };
+
+  test('[graphql-t257] a hash alone is not found first, runs after the text was sent with it', async () => {
+    const memory = server();
+    const unknown = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { extensions },
+    });
+    assert.equal(unknown.status, 400);
+    testMatch.like(bodyOf(unknown), {
+      errors: [
+        {
+          message: 'PersistedQueryNotFound',
+          extensions: { name: 'leyyo.graphql.PersistedQueryNotFoundError' },
+        },
+      ],
+    });
+    const sent = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query, extensions },
+    });
+    testMatch.same(bodyOf(sent), { data: { hello: 'hi' } });
+    // A GET of the hash alone, which a cache in front can keep.
+    const cached = await memory.inject({
+      method: 'GET',
+      path: '/notes-api/graphql',
+      query: { extensions: JSON.stringify(extensions) },
+    });
+    testMatch.same(bodyOf(cached), { data: { hello: 'hi' } });
+  });
+
+  test('[graphql-t258] a text without the hash sent, or an extension of another shape, is refused', async () => {
+    const memory = server();
+    const mismatch = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello hello }', extensions },
+    });
+    assert.equal(mismatch.status, 400);
+    testMatch.like(bodyOf(mismatch), {
+      errors: [{ extensions: { name: 'leyyo.graphql.PersistedQueryMismatchError' } }],
+    });
+    const shape = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query, extensions: { persistedQuery: { version: 2, sha256Hash } } },
+    });
+    testMatch.like(bodyOf(shape), {
+      errors: [{ extensions: { params: { field: 'extensions.persistedQuery' } } }],
+    });
+  });
+
+  test('[graphql-t259] off: a hash alone is not supported, a text with it runs', async () => {
+    config.$testReset();
+    config.load({ sources: [testTool.source({ GRAPHQL_PERSISTED_QUERIES: 'false' })] });
+    const memory = server();
+    const alone = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { extensions },
+    });
+    testMatch.like(bodyOf(alone), { errors: [{ message: 'PersistedQueryNotSupported' }] });
+    const withText = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query, extensions },
+    });
+    testMatch.same(bodyOf(withText), { data: { hello: 'hi' } });
   });
 });

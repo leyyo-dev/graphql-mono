@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.33 (2026-12-16)
+
+graphql-http: peer floor of @leyyo/graphql for persistedQueries
+
 ## 2.0.32 (2026-12-16)
 
 Automatic persisted queries over HTTP (graphql-7)

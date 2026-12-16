@@ -13,6 +13,13 @@ export class GraphqlConfig {
   @Field('leyyo.core.Integer')
   maxFields = 500;
   /**
+   * The highest cost of an operation (`GRAPHQL_MAX_COST`): every field that is not a scalar or an
+   * enum weighs 1, or the `cost` of its resolver's decorator; the argument `first`, `last` or
+   * `limit` of a field multiplies the cost of what is asked below it.
+   */
+  @Field('leyyo.core.Integer')
+  maxCost = 10_000;
+  /**
    * The most tokens of an operation's text (`GRAPHQL_MAX_TOKENS`); a longer one is refused before
    * it is parsed through.
    */

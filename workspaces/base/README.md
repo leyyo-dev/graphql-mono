@@ -335,14 +335,23 @@ keeps it open. Leyyo's own resolvers (an FQN starting with `leyyo.`) are not che
 | `GRAPHQL_MAX_DEPTH`                       | `10`                                                                              | deepest nesting of fields                                   |
 | `GRAPHQL_MAX_FIELDS`                      | `500`                                                                             | most fields of an operation                                 |
 | `GRAPHQL_MAX_TOKENS`                      | `10000`                                                                           | most tokens of its text                                     |
+| `GRAPHQL_MAX_COST`                        | `10000`                                                                           | highest cost of an operation                                |
 | `GRAPHQL_INTROSPECTION`                   | on only with `IS_LOCAL` or a stated `development` (`DEPLOY_ENV`, else `NODE_ENV`) | `__schema` and `__type`                                     |
 | `GRAPHQL_SHOULD_CLOSE_UNSECURED_HANDLERS` | `true`                                                                            | closes resolvers without security in production and staging |
 
 An operation beyond them is refused before anything runs, with no `data` (400 over HTTP):
 `QueryTooDeepError` (`depth`, `maxDepth`), `QueryTooLargeError` (`fields`, `maxFields`),
+`QueryTooCostlyError` (`cost`, `maxCost`),
 `QueryTooLongError` (`maxTokens`; graphql-js stops parsing at the token past the limit) or
 `IntrospectionOffError`. A text that cannot be parsed within the limit keeps the syntax error of
 graphql-js (`Syntax Error: ...`, no `extensions`).
+
+The cost of an operation is measured after its depth and fields: every field that is not a
+scalar or an enum weighs 1, a resolver may give its own weight (`@GraphqlQuery({ cost: 50 })`,
+`@GraphqlField({ cost: 5 })`, a whole number from 0), and the argument `first`, `last` or `limit`
+of a field (a literal, a variable or the variable's default) multiplies the cost of what is asked
+below it, also through a page (`orders(limit: 100) { items { customer { name } } }` costs
+1 + 100 × 2). The schema's own fields cost nothing, and each fragment is measured once.
 
 ## Enum names
 

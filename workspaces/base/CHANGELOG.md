@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.51 (2026-12-16)
+
+Cost of an operation: field weights and list sizes against GRAPHQL_MAX_COST (graphql-7)
+
 ## 2.0.50 (2026-12-16)
 
 GraphQL error filters; a shown 5xx keeps its message and items (graphql-9)

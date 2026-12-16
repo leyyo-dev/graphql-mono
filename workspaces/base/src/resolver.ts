@@ -30,12 +30,28 @@ export interface GraphqlOperationOptions {
   readonly name?: string;
   /** A field resolver called once for many parents (`@GraphqlField({ isBatch: true })`). */
   readonly isBatch?: boolean;
+  /** The weight of the field in the cost of an operation (`GRAPHQL_MAX_COST`). */
+  readonly cost?: number;
+}
+
+/** Options of `@GraphqlQuery`, `@GraphqlMutation` and `@GraphqlSubscription`. */
+export interface GraphqlRootOptions {
+  /** The field name in the schema; the method name when left out. */
+  readonly name?: string;
+  /**
+   * The weight of the field in the cost of an operation, a whole number from 0
+   * (`GRAPHQL_MAX_COST`): 1 when left out, as every field that is not a scalar or an enum; the
+   * arguments `first`, `last` or `limit` multiply the cost of what is asked below it.
+   */
+  readonly cost?: number;
 }
 
 /** Options of `@GraphqlField`. */
 export interface GraphqlFieldOptions {
   /** The field name in the schema; the method name when left out. */
   readonly name?: string;
+  /** The weight of the field in the cost of an operation, as `GraphqlRootOptions.cost`. */
+  readonly cost?: number;
   /**
    * Called once for every parent the operation asks the field of, instead of once per parent:
    * the method reads them with `graphqlEngine.parentsOf(ctx)` and returns one result per parent,
@@ -129,6 +145,7 @@ const operationDef = builtin('leyyo.graphql.GraphqlOperation', () =>
     context: 'graphql',
     validate: (options) => {
       checkName(options.name, options.kind);
+      checkCost(options.cost, options.kind);
     },
   }),
 );
@@ -150,13 +167,42 @@ const fieldDef = builtin('leyyo.graphql.GraphqlField', () =>
 );
 
 /** Builds the stored options; a name is kept only when given, so the method name stays the default. */
-function optionsOf(kind: GraphqlOperationKind, name: string | undefined): GraphqlOperationOptions {
-  return name === undefined ? { kind } : { kind, name };
+function optionsOf(
+  kind: GraphqlOperationKind,
+  given: string | GraphqlRootOptions | undefined,
+): GraphqlOperationOptions {
+  const { name, cost } =
+    typeof given === 'string' ? { name: given, cost: undefined } : (given ?? {});
+  return {
+    kind,
+    ...(name === undefined ? {} : { name }),
+    ...(cost === undefined ? {} : { cost }),
+  };
+}
+
+/**
+ * @throws {DeveloperError} `leyyo.graphql.invalid-cost` when `cost` is not a whole number from 0.
+ */
+function checkCost(cost: unknown, kind: GraphqlOperationKind): void {
+  if (cost !== undefined && !(Number.isSafeInteger(cost) && (cost as number) >= 0)) {
+    const shown = typeof cost === 'number' || typeof cost === 'string' ? String(cost) : typeof cost;
+    const decorator = DECORATORS[kind];
+    throw new DeveloperError(
+      'leyyo.graphql.invalid-cost',
+      `@${decorator} takes a cost that is a whole number from 0, not ${shown}`,
+      {
+        decorator,
+        cost: shown,
+        hint: 'The cost is the weight of the field in the cost of an operation, checked against GRAPHQL_MAX_COST before it runs.',
+        fix: `Give a whole number, e.g. @${decorator}({ cost: 5 }), or leave cost out for 1.`,
+      },
+    );
+  }
 }
 
 /** A root field of `Query`: reads, never changes anything. Its name is the method name by default. */
-export const GraphqlQuery = queryDef.factory((name?: string) =>
-  queryDef.decorate(optionsOf('query', name)),
+export const GraphqlQuery = queryDef.factory((nameOrOptions?: string | GraphqlRootOptions) =>
+  queryDef.decorate(optionsOf('query', nameOrOptions)),
 );
 /**
  * A root field of `Subscription`: the method returns an async iterable (an `async *` method), each
@@ -164,12 +210,13 @@ export const GraphqlQuery = queryDef.factory((name?: string) =>
  * iterable ends or the client stops. It runs over WebSocket (`@leyyo/graphql-ws`), never over
  * HTTP. Its name is the method name by default.
  */
-export const GraphqlSubscription = subscriptionDef.factory((name?: string) =>
-  subscriptionDef.decorate(optionsOf('subscription', name)),
+export const GraphqlSubscription = subscriptionDef.factory(
+  (nameOrOptions?: string | GraphqlRootOptions) =>
+    subscriptionDef.decorate(optionsOf('subscription', nameOrOptions)),
 );
 /** A root field of `Mutation`: changes something. Its name is the method name by default. */
-export const GraphqlMutation = mutationDef.factory((name?: string) =>
-  mutationDef.decorate(optionsOf('mutation', name)),
+export const GraphqlMutation = mutationDef.factory((nameOrOptions?: string | GraphqlRootOptions) =>
+  mutationDef.decorate(optionsOf('mutation', nameOrOptions)),
 );
 /**
  * A field of the resolver's type (`@GraphqlResolver(Order)`), resolved by the method instead of
@@ -177,12 +224,9 @@ export const GraphqlMutation = mutationDef.factory((name?: string) =>
  * `@GraphqlField({ isBatch: true })`. Its name is the method name by default.
  */
 export const GraphqlField = fieldDef.factory((nameOrOptions?: string | GraphqlFieldOptions) => {
-  const { name, isBatch } =
-    typeof nameOrOptions === 'string'
-      ? { name: nameOrOptions, isBatch: undefined }
-      : (nameOrOptions ?? {});
+  const isBatch = typeof nameOrOptions === 'string' ? undefined : nameOrOptions?.isBatch;
   return fieldDef.decorate({
-    ...optionsOf('field', name),
+    ...optionsOf('field', nameOrOptions),
     ...(isBatch === true ? { isBatch } : {}),
   });
 });
@@ -318,6 +362,8 @@ export interface GraphqlEndpoint {
   readonly result: TypeNode | undefined;
   /** Called once for many parents (`@GraphqlField({ isBatch: true })`). */
   readonly isBatch: boolean;
+  /** The weight of the field in the cost of an operation, when the decorator gives one. */
+  readonly cost?: number;
 }
 
 /** The item of a list type (`T[]`, `Array<T>`, `List<T>`), if it is one. */
@@ -368,7 +414,7 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
       continue;
     }
     const member = e.member;
-    const { kind, name = member, isBatch = false } = e.options as GraphqlOperationOptions;
+    const { kind, name = member, isBatch = false, cost } = e.options as GraphqlOperationOptions;
     checkName(name, kind);
     if (kind === 'field' && parent === undefined) {
       throw new DeveloperError(
@@ -421,6 +467,7 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
       output,
       result: item,
       isBatch,
+      ...(cost === undefined ? {} : { cost }),
     });
   }
   return endpoints;
@@ -520,8 +567,11 @@ export function recordedResolversOf(fqn: string, data: unknown): readonly Graphq
       );
     }
     const [given] = operation.args;
-    const name = typeof given === 'string' ? given : member;
+    const options =
+      typeof given === 'object' && given !== null ? (given as GraphqlRootOptions) : {};
+    const name = typeof given === 'string' ? given : (options.name ?? member);
     checkName(name, kind);
+    checkCost(options.cost, kind);
     const key = `${kind}:${name}`;
     if (seen.has(key)) {
       throw new DeveloperError(
@@ -549,6 +599,7 @@ export function recordedResolversOf(fqn: string, data: unknown): readonly Graphq
       output,
       result: output,
       isBatch: false,
+      ...(options.cost === undefined ? {} : { cost: options.cost }),
     });
   }
   if (endpoints.length === 0) {

@@ -57,6 +57,8 @@ import { GRAPHQL_SIGNAL } from './graphql-signal.ts';
 import { GraphqlConfig } from './config/graphql.config.ts';
 import { IntrospectionOffError } from './introspection-off.error.ts';
 import { QueryTooDeepError } from './query-too-deep.error.ts';
+import { queryCost } from './query-cost.ts';
+import { QueryTooCostlyError } from './query-too-costly.error.ts';
 import { QueryTooLargeError } from './query-too-large.error.ts';
 import { QueryTooLongError } from './query-too-long.error.ts';
 import { graphqlLazy, type GraphqlLazyResolver } from './graphql-lazy.ts';
@@ -755,6 +757,11 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
     }
     try {
       this._checkLimits(document, operation);
+      const { maxCost } = config.get(GraphqlConfig);
+      const cost = queryCost.of(this.schema, document, operation, request.variables);
+      if (cost > maxCost) {
+        throw new QueryTooCostlyError({ cost, maxCost });
+      }
     } catch (e) {
       return this._limitRefused(e);
     }
@@ -1014,6 +1021,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
    * their subtrees count against `maxFields`, not against `maxDepth`, so a client's introspection
    * query fits its depth. Each fragment is measured once, and the walk stops at the first limit
    * passed, so a document of many spreads costs no more than its size.
+   * The cost (`GRAPHQL_MAX_COST`, `queryCost`) is measured after these pass.
    * @throws {QueryTooDeepError} {QueryTooLargeError} {IntrospectionOffError}
    */
   private _checkLimits(document: DocumentNode, operation: OperationDefinitionNode): void {

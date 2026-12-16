@@ -49,6 +49,7 @@ export {
   type GraphqlFieldOptions,
   type GraphqlOperationKind,
   type GraphqlOperationOptions,
+  type GraphqlRootOptions,
 } from './resolver.ts';
 export {
   originOf,
@@ -61,6 +62,7 @@ export { IntrospectionOffError } from './introspection-off.error.ts';
 export { MutationOverGetError } from './mutation-over-get.error.ts';
 export { OperationInvalidError } from './operation-invalid.error.ts';
 export { QueryTooDeepError } from './query-too-deep.error.ts';
+export { QueryTooCostlyError } from './query-too-costly.error.ts';
 export { QueryTooLargeError } from './query-too-large.error.ts';
 export { QueryTooLongError } from './query-too-long.error.ts';
 export { UnknownEnumNameError } from './unknown-enum-name.error.ts';

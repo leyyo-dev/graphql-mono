@@ -107,6 +107,8 @@ export interface GraphqlOrigin {
   /** The resolver method a field calls: its class and its member. */
   readonly host?: AnyClass;
   readonly member?: string;
+  /** The weight of the field in the cost of an operation, when its decorator gives one. */
+  readonly cost?: number;
 }
 
 /** The origin of a type or field of a schema built by `schemaBuilder`, if it has one. */
@@ -335,10 +337,11 @@ class SchemaBuild {
             description: docOf(endpoint.host, endpoint.member).description,
           })),
       extensions: {
-        leyyo:
-          endpoint.host === undefined
-            ? { member: endpoint.member }
-            : { host: endpoint.host, member: endpoint.member },
+        leyyo: {
+          ...(endpoint.host === undefined ? {} : { host: endpoint.host }),
+          member: endpoint.member,
+          ...(endpoint.cost === undefined ? {} : { cost: endpoint.cost }),
+        },
       },
       ...(this._options.resolve === undefined
         ? {}

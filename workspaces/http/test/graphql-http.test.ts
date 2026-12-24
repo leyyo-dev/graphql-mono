@@ -11,6 +11,7 @@ import {
   defineAslRules,
   defineEnricher,
   DeveloperError,
+  errorHeaders,
   errorTexts,
   Field,
   Injectable,
@@ -24,6 +25,7 @@ import {
   PipelineSettings,
   provider,
   setFqn,
+  TooManyRequestsError,
   type HandlerContext,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -103,6 +105,15 @@ class NoteResolver {
 const turkishDef = defineEnricher({ fqn: 'http_test.Turkish', contexts: ['graphql'] });
 turkishDef.setCallback(() => {
   callLanguage.set('tr');
+});
+
+/** A refusal of every call before its resolver, as the rate limit of leyyo/caller-mono gives it. */
+const busyDef = defineEnricher({ fqn: 'http_test.Busy', contexts: ['graphql'] });
+busyDef.setCallback(() => {
+  throw errorHeaders.set(new TooManyRequestsError({ retryAfterSeconds: 7 }), {
+    'Retry-After': '7',
+    RateLimit: '"app";a=0;w=7',
+  });
 });
 
 function runtime(settings = new PipelineSettings()): GraphqlRuntime {
@@ -233,6 +244,34 @@ describe('endpoint', () => {
       files: {},
     });
     testMatch.same(bodyOf(reply), { data: { hello: 'hi' } });
+  });
+
+  test('[graphql-t261] an error that asks for headers sends them with the status it gives; a 200 of the legacy media type does not', async () => {
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    graphqlHttp.mount(runtime(new PipelineSettings().use(busyDef)));
+    const reply = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello }' },
+    });
+    assert.equal(reply.status, 429);
+    assert.equal(reply.headers['Retry-After'], '7');
+    assert.equal(reply.headers['RateLimit'], '"app";a=0;w=7');
+    testMatch.like(bodyOf(reply), {
+      errors: [
+        {
+          extensions: { name: 'leyyo.core.TooManyRequestsError', params: { retryAfterSeconds: 7 } },
+        },
+      ],
+    });
+    const legacy = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      headers: { accept: 'application/json' },
+      body: { query: '{ hello }' },
+    });
+    assert.equal(legacy.status, 200);
+    assert.equal(legacy.headers['Retry-After'], undefined);
   });
 
   test("[graphql-t163] sends Content-Language with errors in the call's language", async () => {

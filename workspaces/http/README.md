@@ -82,7 +82,9 @@ that loads neither this package nor `@leyyo/graphql-ws` is warned of at start
   `PROPAGATION_TRUSTED_KINDS` of `@leyyo/core` decides (none by default; operations run as
   `graphql`). The trace context (`traceparent`) is read either way.
 - `application/graphql-response+json`: 200 with `data`, else the status of the first error; a
-  client that asks only for `application/json` gets 200.
+  client that asks only for `application/json` gets 200. With the status of the first error go the
+  headers it asked for (`errorHeaders` of `@leyyo/core`): `Retry-After` and `RateLimit` of a call
+  the rate limit of `@leyyo/caller-limit` refused, as on a route (graphql-t261).
 - A client that accepts `multipart/mixed` gets an answer with `@defer` or `@stream` in parts
   (`multipart/mixed; boundary="-"; deferSpec=20220824`, as Apollo and urql read it); another gets
   an error for such an operation. The parts are written as the client takes them, through the

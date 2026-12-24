@@ -3,6 +3,7 @@ import {
   CALL_REQUEST,
   config,
   correlation,
+  errorHeaders,
   propagation,
   provider,
   setupError,
@@ -161,11 +162,15 @@ class GraphqlHttpImpl implements GraphqlHttp {
     }
     // A client of application/json reads the errors of an operation from the body, never from
     // the status.
+    const status = isLegacy ? 200 : this._statusOf(result);
     return this._reply(
-      isLegacy ? 200 : this._statusOf(result),
+      status,
       result,
       isLegacy,
-      this._withLanguage(headers, graphqlLanguage.of(result, languageOf())),
+      this._withLanguage(
+        status === 200 ? headers : { ...this._errorHeadersOf(result), ...headers },
+        graphqlLanguage.of(result, languageOf()),
+      ),
     );
   }
 
@@ -311,6 +316,15 @@ class GraphqlHttpImpl implements GraphqlHttp {
       return false;
     }
     return accept.includes('application/json') && !accept.includes('*/*');
+  }
+
+  /**
+   * The headers the first error asked for (`errorHeaders` of leyyo/core, through its `cause`), sent
+   * with the status it gives: `Retry-After` and `RateLimit` of a refused call, as on a route.
+   */
+  private _errorHeadersOf(result: ExecutionResult): Readonly<Record<string, string>> | undefined {
+    const first = result.errors?.[0];
+    return first === undefined ? undefined : errorHeaders.of(first);
   }
 
   /** 200 with `data`; without it the status of the first error, or 400. */

@@ -111,7 +111,7 @@ export interface GraphqlSchemaExtension {
   extend(schema: GraphQLSchema, tools: GraphqlExtensionTools): GraphQLSchema;
 }
 
-/** One GraphQL request, as a transport reads it from HTTP. */
+/** One GraphQL request, as transport reads it from HTTP. */
 export interface GraphqlRequest {
   readonly query: string;
   readonly variables?: Readonly<Record<string, unknown>>;
@@ -830,7 +830,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
           stop,
         );
       }
-      // A transport that answers once cannot send the later parts: they are stopped.
+      // Transport that answers once cannot send the later parts: they are stopped.
       await result.subsequentResults.return();
       return {
         errors: [

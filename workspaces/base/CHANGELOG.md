@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.53 (2026-12-24)
+
+graphql: wording of two comments
+
 ## 2.0.52 (2026-12-16)
 
 Automatic persisted queries over HTTP (graphql-7)

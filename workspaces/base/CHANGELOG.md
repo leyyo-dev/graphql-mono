@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.54 (2026-12-24)
+
+Current Leyyo packages (core 2.0.282); the key of a developer warning is checked while writing (common-2084)
+
 ## 2.0.53 (2026-12-24)
 
 graphql: wording of two comments

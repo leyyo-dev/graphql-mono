@@ -79,7 +79,7 @@ class UnsecuredResolversImpl implements UnsecuredResolvers {
       fix: `Put a security decorator of @leyyo/security on ${where} or its class (or add one for the app), or @Public() when the field is open on purpose.`,
     };
     const target = { cls, member };
-    developerWarnings.warn(key, message, params, target);
+    developerWarnings.warn('leyyo.graphql.resolver.unsecured', message, params, target);
     if (
       suppressions.reasonOf(key, target) !== undefined ||
       (settings.isLoaded && Object.hasOwn(settings.get(WarningSettings).suppress, key))

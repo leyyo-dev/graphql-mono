@@ -276,7 +276,7 @@ export const GraphqlValueType = valueTypeDef.factory(() => valueTypeDef.decorate
 const GRAPHQL_NAME = /^[_A-Za-z][_0-9A-Za-z]*$/;
 
 const nameDef = builtin('leyyo.graphql.GraphqlName', () =>
-  registry.define<string>({
+  registry.define<string, 'class'>({
     fqn: 'leyyo.graphql.GraphqlName',
     targets: ['class'],
     // A name belongs to one type: a subclass is another type and gets its own.

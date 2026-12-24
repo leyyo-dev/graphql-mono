@@ -67,7 +67,7 @@ export const GraphqlReference = referenceDef.factory((keys?: string | readonly s
 );
 
 const keyDef = builtin('leyyo.graphql.federation.GraphqlKey', () =>
-  registry.define<GraphqlKeyOptions>({
+  registry.define<GraphqlKeyOptions, 'class'>({
     fqn: 'leyyo.graphql.federation.GraphqlKey',
     targets: ['class'],
     repeat: 'multiple',
@@ -115,9 +115,12 @@ export const GraphqlInaccessible = inaccessibleDef.factory(() =>
   inaccessibleDef.decorate(undefined),
 );
 
-const fieldSetDef = (fqn: string, decorator: string): DecoratorDef<GraphqlFieldSetOptions> =>
+const fieldSetDef = (
+  fqn: string,
+  decorator: string,
+): DecoratorDef<GraphqlFieldSetOptions, 'field' | 'method'> =>
   builtin(fqn, () =>
-    registry.define<GraphqlFieldSetOptions>({
+    registry.define<GraphqlFieldSetOptions, 'field' | 'method'>({
       fqn,
       targets: ['field', 'method'],
       validate: (options) => {
@@ -142,7 +145,7 @@ export const GraphqlProvides = providesDef.factory((fields: string) =>
 );
 
 const tagDef = builtin('leyyo.graphql.federation.GraphqlTag', () =>
-  registry.define<GraphqlTagOptions>({
+  registry.define<GraphqlTagOptions, 'class' | 'field' | 'method'>({
     fqn: 'leyyo.graphql.federation.GraphqlTag',
     targets: ['class', 'field', 'method'],
     repeat: 'multiple',

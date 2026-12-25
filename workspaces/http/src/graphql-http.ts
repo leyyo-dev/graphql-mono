@@ -10,7 +10,7 @@ import {
   UnsupportedMediaTypeError,
   type BaseError,
 } from '@leyyo/core';
-import { joinPath } from '@leyyo/common-http';
+import { httpAnswerHeaders, joinPath } from '@leyyo/common-http';
 import {
   GRAPHQL_SIGNAL,
   GraphqlConfig,
@@ -162,9 +162,14 @@ class GraphqlHttpImpl implements GraphqlHttp {
     // Read after the operation, in its context, where the middleware set the language: the locale
     // the language policy of leyyo/core accepted (`pt-BR` with @leyyo/i18n-locale, else `pt`).
     let languageOf = (): GraphqlCallLanguage => graphqlLanguage.read();
+    // What the call's packages asked for on the answer (`RateLimit` of @leyyo/caller-limit): its
+    // resolvers have no `HTTP_RESPONSE`, so the answer headers of the call stand in for it.
+    let answerHeadersOf = (): Readonly<Record<string, string>> => ({});
     const run = isMultipart ? runtime.subscribe.bind(runtime) : runtime.execute.bind(runtime);
     const prepare = (): void => {
       languageOf = asl.bind(() => graphqlLanguage.read());
+      httpAnswerHeaders.open();
+      answerHeadersOf = asl.bind(() => httpAnswerHeaders.read());
       const given = correlation.fromHeaders(request.headers);
       if (given !== undefined) {
         asl.setCorrelationId(given);
@@ -219,7 +224,9 @@ class GraphqlHttpImpl implements GraphqlHttp {
       result,
       isLegacy,
       this._withLanguage(
-        status === 200 ? headers : { ...this._errorHeadersOf(result), ...headers },
+        status === 200
+          ? { ...answerHeadersOf(), ...headers }
+          : { ...answerHeadersOf(), ...this._errorHeadersOf(result), ...headers },
         graphqlLanguage.of(result, languageOf()),
       ),
     );

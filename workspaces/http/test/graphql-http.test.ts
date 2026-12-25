@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
+import { httpAnswerHeaders } from '@leyyo/common-http';
 import {
   asl,
   CALL_REQUEST,
@@ -114,6 +115,12 @@ busyDef.setCallback(() => {
     'Retry-After': '7',
     RateLimit: '"app";a=0;w=7',
   });
+});
+
+const countedDef = defineEnricher({ fqn: 'http_test.Counted', contexts: ['graphql'] });
+countedDef.setCallback(() => {
+  httpAnswerHeaders.set('RateLimit-Policy', '"app";q=5;w=10');
+  httpAnswerHeaders.set('RateLimit', '"app";a=4;w=10');
 });
 
 function runtime(settings = new PipelineSettings()): GraphqlRuntime {
@@ -272,6 +279,36 @@ describe('endpoint', () => {
     });
     assert.equal(legacy.status, 200);
     assert.equal(legacy.headers['Retry-After'], undefined);
+  });
+
+  test('[graphql-t276] the headers a package left in the answer headers of the call go on an allowed answer, also of the legacy media type', async () => {
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    graphqlHttp.mount(runtime(new PipelineSettings().use(countedDef)));
+    for (const accept of ['application/graphql-response+json', 'application/json']) {
+      const reply = await memory.inject({
+        method: 'POST',
+        path: '/notes-api/graphql',
+        headers: { accept },
+        body: { query: '{ hello }' },
+      });
+      assert.equal(reply.status, 200, accept);
+      assert.equal(reply.headers['RateLimit-Policy'], '"app";q=5;w=10', accept);
+      assert.equal(reply.headers['RateLimit'], '"app";a=4;w=10', accept);
+    }
+  });
+
+  test('[graphql-t277] on a refused answer the headers of the error win over those of the call', async () => {
+    const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
+    graphqlHttp.mount(runtime(new PipelineSettings().use(countedDef).use(busyDef)));
+    const reply = await memory.inject({
+      method: 'POST',
+      path: '/notes-api/graphql',
+      body: { query: '{ hello }' },
+    });
+    assert.equal(reply.status, 429);
+    assert.equal(reply.headers['RateLimit'], '"app";a=0;w=7');
+    assert.equal(reply.headers['RateLimit-Policy'], '"app";q=5;w=10');
+    assert.equal(reply.headers['Retry-After'], '7');
   });
 
   test("[graphql-t163] sends Content-Language with errors in the call's language", async () => {

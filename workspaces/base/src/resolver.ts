@@ -16,7 +16,6 @@ import {
   type TypeInput,
   type TypeNode,
 } from '@leyyo/core';
-import { classOrigin } from './class-origin.ts';
 
 /**
  * Where a resolver method sits in the schema: a root field of `Query`, `Mutation` or
@@ -138,16 +137,7 @@ const resolverDef = builtin('leyyo.graphql.GraphqlResolver', () =>
  * type (`@GraphqlResolver(Order)`), the fields of that type (`@GraphqlField`). Resolvers are
  * injectable.
  */
-export const GraphqlResolver = resolverDef.factory((type?: AnyClass) => {
-  const decorate = resolverDef.decorate(type);
-  const decorateFrom: typeof decorate = (value, context) => {
-    if (typeof value === 'function') {
-      classOrigin.record(value, decorateFrom);
-    }
-    decorate(value, context);
-  };
-  return decorateFrom;
-});
+export const GraphqlResolver = resolverDef.factory((type?: AnyClass) => resolverDef.decorate(type));
 
 const operationDef = builtin('leyyo.graphql.GraphqlOperation', () =>
   defineEndpoint<GraphqlOperationOptions>({

@@ -13,7 +13,6 @@ import {
   WarningSettings,
 } from '@leyyo/core';
 import { GraphqlConfig } from './config/graphql.config.ts';
-import { classOrigin } from './class-origin.ts';
 
 /** A resolver method as `unsecuredResolvers.check` looks at it. */
 interface CheckedResolver {
@@ -36,7 +35,7 @@ const CLOSING_ENVIRONMENTS: readonly Environment[] = ['production', 'staging'];
  * decorator tagged `opens-security` (`@Public` of `@leyyo/security`) on its method or its class,
  * is a `DeveloperWarning` (`leyyo.graphql.resolver.unsecured`), also written to `.TODO.md` on a
  * developer machine. In production and staging it is closed too: its field answers a developer
- * error. The resolvers of Leyyo's own classes (`classOrigin`) are not checked.
+ * error.
  * `@Suppress(key, reason)` on the class or the method, or `suppress` of `WarningSettings`,
  * silences the warning and keeps the resolver open.
  */
@@ -44,7 +43,7 @@ interface UnsecuredResolvers {
   /**
    * Checks a resolver and warns when it has no security.
    * @returns The developer error to close it with; `undefined` when it runs (it has security, is
-   * `@Public`, is Leyyo's own, the warning is silenced, or `shouldClose` is off).
+   * `@Public`, the warning is silenced, or `shouldClose` is off).
    */
   check(resolver: CheckedResolver): DeveloperError | undefined;
   /**
@@ -64,9 +63,6 @@ class UnsecuredResolversImpl implements UnsecuredResolvers {
     }
     const opens = registry.decoratorsOf(cls, { tags: ['opens-security'] });
     if (opens.some((e) => e.member === undefined || e.member === member)) {
-      return undefined;
-    }
-    if (classOrigin.isOfLeyyo(cls)) {
       return undefined;
     }
     const where = `${cls.name}.${member}`;

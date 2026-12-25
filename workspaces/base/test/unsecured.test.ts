@@ -68,7 +68,7 @@ class StockResolver {
   }
 }
 
-const RESOLVERS: readonly AnyClass[] = [ShopResolver, StockResolver, ProbeResolver];
+const RESOLVERS: readonly AnyClass[] = [ShopResolver, StockResolver];
 
 function runtime(
   pipeline = new PipelineSettings(),
@@ -114,14 +114,13 @@ describe('resolvers without security', () => {
       config.$testReset();
       config.load({ sources: [testTool.source(env)] });
       targets.clear();
-      const result = await runtime().execute({ query: '{ open secured public stock probe }' });
+      const result = await runtime().execute({ query: '{ open secured public stock }' });
       testMatch.same(targets(), ['ShopResolver.open']);
       testMatch.same(result.data, {
         open: 'open',
         secured: 'secured',
         public: 'public',
         stock: 'stock',
-        probe: 'ok',
       });
     }
   });
@@ -138,11 +137,10 @@ describe('resolvers without security', () => {
       testMatch.like(refused.errors[0]?.extensions, { status: 500 });
       // The client sees a hidden 500; the log names the problem.
       assert.ok(refused.errors[0]?.message.includes('ShopResolver') === false);
-      testMatch.same((await server.execute({ query: '{ secured public stock probe }' })).data, {
+      testMatch.same((await server.execute({ query: '{ secured public stock }' })).data, {
         secured: 'secured',
         public: 'public',
         stock: 'stock',
-        probe: 'ok',
       });
       // A security middleware of the app's graphql context secures every resolver.
       targets.clear();
@@ -167,12 +165,12 @@ describe('resolvers without security', () => {
     testMatch.same(result.data, { open: 'open' });
   });
 
-  test('[graphql-t271] a resolver of the application named leyyo.* is checked too; one of a package is not', async () => {
+  test('[graphql-t271] a resolver named leyyo.* is checked as any other, one below a package.json of Leyyo too', async () => {
     config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
     const targets = warned();
     const server = runtime(new PipelineSettings(), [NamedResolver, ProbeResolver]);
-    testMatch.same(targets(), ['NamedResolver.named']);
+    testMatch.same(targets(), ['NamedResolver.named', 'ProbeResolver.probe']);
     const result = await server.execute({ query: '{ named probe }' });
-    testMatch.same(result.data, { named: null, probe: 'ok' });
+    testMatch.same(result.data, { named: null, probe: null });
   });
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.57 (2026-12-25)
+
+the check of unsecured handlers asks every class, whatever its name or its file; the exception for leyyo.* is gone
+
 ## 2.0.56 (2026-12-25)
 
 graphql: Leyyo's own resolvers are told by their package, not by a name; limits and subscriptions

@@ -51,8 +51,14 @@ export class GraphqlConfig {
   persistedQueries = true;
   /**
    * The most queries held for their hashes (`GRAPHQL_PERSISTED_MAX_QUERIES`), the least used one
-   * forgotten first; each is at most `GRAPHQL_MAX_TOKENS` long.
+   * forgotten first. Only a query that is valid and within the limits is kept.
    */
   @Field('leyyo.core.Integer')
   persistedMaxQueries = 1000;
+  /**
+   * The most bytes of the queries held (`GRAPHQL_PERSISTED_MAX_BYTES`, 10 MiB), two for each
+   * character; a query of more than a tenth of them is run but not held.
+   */
+  @Field('leyyo.core.Integer')
+  persistedMaxBytes = 10_485_760;
 }

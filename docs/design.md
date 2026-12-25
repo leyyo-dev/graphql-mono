@@ -225,6 +225,10 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   (`{ incremental, completed, hasNext }`). Two transports send the parts: WebSocket
   (`@leyyo/graphql-ws`) and HTTP for a client that accepts `multipart/mixed`. Over plain HTTP JSON
   the later parts are stopped and the operation is answered with an error asking for one of them.
+  The HTTP endpoint streams at most `maxSubscriptions` subscriptions at once (1000 by default, per
+  process and mount), a 429 beyond. Its iterator of parts is written by hand: the `return()` of an
+  async generator waits for the pending `next()`, so a client that left held a silent source open
+  (2026-12-24, graphql-t262, graphql-t263).
 - A field resolver reads its parent with `graphqlEngine.parentOf(ctx)`: what the parent's
   resolver sent, as plain data. It is kept per call (a `WeakMap` of the handler context), never in
   the shared context, so sibling fields running at once never see each other's parent.

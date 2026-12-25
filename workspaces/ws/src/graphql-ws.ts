@@ -46,7 +46,8 @@ export interface GraphqlWsOptions {
   readonly credentialHeaders?: readonly string[];
   /**
    * The operations of one connection that run at the same time (subscriptions, and queries and
-   * mutations not answered yet); 100 by default. One more is answered with an error.
+   * mutations not answered yet, also those the client completed whose work goes on); 100 by
+   * default. One more is answered with an error.
    */
   readonly maxOperations?: number;
   /** A client must send `connection_init` within this long; 3 000 by default. */
@@ -127,6 +128,8 @@ interface SocketExtra {
   readonly request: UpgradeInput;
   /** Aborted when the connection closes: `GRAPHQL_SIGNAL` of its operations. */
   readonly signal: AbortSignal;
+  /** The operations that run, those the client completed and that still end included. */
+  readonly running: { count: number };
 }
 
 /** Disposes what `_serve` started. */
@@ -145,6 +148,8 @@ interface OperationValues {
   readonly callRequest: CallRequest;
   /** Aborted when the connection closes. */
   readonly signal: AbortSignal;
+  /** The running operations of the connection. */
+  readonly running: { count: number };
   /** Reads the call's language, bound to the operation's context once it opened. */
   language: () => GraphqlCallLanguage;
 }
@@ -191,8 +196,13 @@ class GraphqlWsImpl implements GraphqlWs {
         schema: runtime.schema,
         connectionInitWaitTimeout: options.connectionInitWaitTimeoutMs ?? 3_000,
         onSubscribe: (ctx, _id, payload) => {
-          // The operation itself is in `subscriptions` already, until it ends.
-          if (Object.keys(ctx.subscriptions).length > maxOperations) {
+          // The operation itself is in `subscriptions` already, until it ends. One the client
+          // completed is not, but it counts as long as its work goes on (`running`).
+          const { running } = ctx.extra;
+          if (
+            Object.keys(ctx.subscriptions).length > maxOperations ||
+            running.count >= maxOperations
+          ) {
             return [
               new GraphQLError(
                 `The connection runs ${String(maxOperations)} operations already; end one first`,
@@ -219,6 +229,7 @@ class GraphqlWsImpl implements GraphqlWs {
             request,
             callRequest: this._callRequestOf(ctx.extra.request, ctx.connectionParams, credentials),
             signal: ctx.extra.signal,
+            running,
             language: () => graphqlLanguage.read(),
           };
           return {
@@ -347,7 +358,12 @@ class GraphqlWsImpl implements GraphqlWs {
             });
           },
         },
-        { socket, request: this._upgradeOf(request), signal: connection.signal },
+        {
+          socket,
+          request: this._upgradeOf(request),
+          signal: connection.signal,
+          running: { count: 0 },
+        },
       );
       socket.once('close', (code, reason) => {
         clearTimeout(pongWait);
@@ -453,27 +469,71 @@ class GraphqlWsImpl implements GraphqlWs {
     http: HttpServerProvider,
     values: OperationValues,
   ): Promise<AsyncIterable<GraphqlPayload> | GraphqlPayload> {
-    const result = await runtime.subscribe(
-      values.request,
-      this._prepare(http, values),
-      this._locals(values),
-    );
-    return Symbol.asyncIterator in result
-      ? this._named(result, values)
-      : this._namedOne(result, values);
+    const { running } = values;
+    running.count++;
+    let isRunning = true;
+    const ended = (): void => {
+      if (isRunning) {
+        isRunning = false;
+        running.count--;
+      }
+    };
+    let result: Awaited<ReturnType<GraphqlRuntime['subscribe']>>;
+    try {
+      result = await runtime.subscribe(
+        values.request,
+        this._prepare(http, values),
+        this._locals(values),
+      );
+    } catch (e) {
+      ended();
+      throw e;
+    }
+    if (Symbol.asyncIterator in result) {
+      return this._named(result, values, ended);
+    }
+    ended();
+    return this._namedOne(result, values);
   }
 
   /**
-   * The payloads of an operation, each with its language.
-   * @yields {GraphqlPayload} Each payload as it comes.
+   * The payloads of an operation, each with its language. Written by hand, not as a generator: the
+   * `return()` of a generator waits for its pending `next()`, so a subscription the client
+   * completed would hold its source until the next event. `ended` runs once the payloads ended,
+   * failed or were stopped.
    */
-  private async *_named(
+  private _named(
     payloads: AsyncIterable<GraphqlPayload>,
     values: OperationValues,
-  ): AsyncGenerator<GraphqlPayload> {
-    for await (const payload of payloads) {
-      yield this._namedOne(payload, values);
-    }
+    ended: () => void,
+  ): AsyncIterableIterator<GraphqlPayload> {
+    const iterator = payloads[Symbol.asyncIterator]();
+    return {
+      [Symbol.asyncIterator]() {
+        return this;
+      },
+      next: async () => {
+        try {
+          const step = await iterator.next();
+          if (step.done !== true) {
+            return { done: false, value: this._namedOne(step.value, values) };
+          }
+          ended();
+          return step;
+        } catch (e) {
+          ended();
+          throw e;
+        }
+      },
+      return: async () => {
+        try {
+          await iterator.return?.();
+        } finally {
+          ended();
+        }
+        return { done: true, value: undefined };
+      },
+    };
   }
 
   /** A payload with `extensions.language` when it carries texts of the call's language. */

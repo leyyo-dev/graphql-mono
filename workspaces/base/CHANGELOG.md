@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.56 (2026-12-25)
+
+graphql: Leyyo's own resolvers are told by their package, not by a name; limits and subscriptions
+
 ## 2.0.54 (2026-12-24)
 
 Current Leyyo packages (core 2.0.282); the key of a developer warning is checked while writing (common-2084)

@@ -5,6 +5,7 @@
   "leyyo.graphql.GraphqlConfig.maxDepth": "2.0.0",
   "leyyo.graphql.GraphqlConfig.maxFields": "2.0.0",
   "leyyo.graphql.GraphqlConfig.maxTokens": "2.0.0",
+  "leyyo.graphql.GraphqlConfig.persistedMaxBytes": "2.0.0",
   "leyyo.graphql.GraphqlConfig.persistedMaxQueries": "2.0.0",
   "leyyo.graphql.GraphqlConfig.persistedQueries": "2.0.0",
   "leyyo.graphql.GraphqlConfig.shouldCloseUnsecuredHandlers": "2.0.0",

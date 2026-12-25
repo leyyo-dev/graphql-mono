@@ -326,7 +326,14 @@ production) such a resolver is closed: its field answers a developer error
 (`leyyo.graphql.unsecured-resolver`, a hidden 500 to the client) and the log names it.
 `GRAPHQL_SHOULD_CLOSE_UNSECURED_HANDLERS=false` keeps it open there too, with the warning only;
 `@Suppress('leyyo.graphql.resolver.unsecured', reason)` on the resolver silences the warning and
-keeps it open. Leyyo's own resolvers (an FQN starting with `leyyo.`) are not checked.
+keeps it open. The resolvers of Leyyo's packages are not checked.
+
+**Behaviour change (2026-12-25):** Leyyo's own resolver is told by its package, the
+package.json named `@leyyo/...` above the file that writes
+`@GraphqlResolver`, no longer by its name alone: one of the application whose FQN starts with `leyyo.` is
+checked as any other, so it is closed in production without security or `@Public` (graphql-t271, graphql-t273).
+When the file cannot be told or is one bundle of the application, it counts as the application's
+(graphql-t274).
 
 ## Limits
 
@@ -340,6 +347,7 @@ keeps it open. Leyyo's own resolvers (an FQN starting with `leyyo.`) are not che
 | `GRAPHQL_SHOULD_CLOSE_UNSECURED_HANDLERS` | `true`                                                                            | closes resolvers without security in production and staging |
 | `GRAPHQL_PERSISTED_QUERIES`               | `true`                                                                            | automatic persisted queries                                 |
 | `GRAPHQL_PERSISTED_MAX_QUERIES`           | `1000`                                                                            | most queries kept for their hashes                          |
+| `GRAPHQL_PERSISTED_MAX_BYTES`             | `10485760`                                                                        | most bytes of them, two a character                         |
 
 An operation beyond them is refused before anything runs, with no `data` (400 over HTTP):
 `QueryTooDeepError` (`depth`, `maxDepth`), `QueryTooLargeError` (`fields`, `maxFields`),
@@ -362,14 +370,21 @@ client sends `extensions.persistedQuery` with `version: 1` and `sha256Hash`, the
 the query's text, without the text. A hash the process does not hold is answered with
 `PersistedQueryNotFoundError` (400, message `PersistedQueryNotFound`, which the client looks for);
 the client sends the hash and the text, the process checks the hash
-(`PersistedQueryMismatchError` when it is not the text's) and keeps the text for it, the least used
-forgotten first past `GRAPHQL_PERSISTED_MAX_QUERIES`. A `GET` of the hash alone
+(`PersistedQueryMismatchError` when it is not the text's) and keeps the text for it once the query
+is found valid and within the limits (graphql-t268), the least used forgotten first past
+`GRAPHQL_PERSISTED_MAX_QUERIES` texts or `GRAPHQL_PERSISTED_MAX_BYTES` in all; a text of more than a
+tenth of these bytes runs but is not kept (graphql-t267). A `GET` of the hash alone
 (`?extensions={...}`) is then short and can be cached in front of the service. They decide nothing
 about which queries run: any query is still taken with its text, and every limit above applies
 to it. With `GRAPHQL_PERSISTED_QUERIES=false` a hash alone is `PersistedQueryNotSupportedError`
 (message `PersistedQueryNotSupported`) and a text with a hash runs as a plain query. Each process
 keeps its own queries; a client sent to another pod sends the text once more. The HTTP transport
-reads them (`persistedQueries.resolve`); WebSocket operations send their text.
+reads them (`persistedQueries.resolve`, whose `persistedHash` it hands to the runtime with the
+query); WebSocket operations send their text.
+
+**Behaviour change (2026-12-25):** any text was kept before it was parsed, up to 1000 of the size of
+a request body, so a caller without credentials could fill the memory. A transport of your own
+passes `persistedHash` on in its `GraphqlRequest`, or nothing is kept.
 
 ## Enum names
 

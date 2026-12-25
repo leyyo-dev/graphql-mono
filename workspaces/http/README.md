@@ -90,6 +90,18 @@ that loads neither this package nor `@leyyo/graphql-ws` is warned of at start
   an error for such an operation. The parts are written as the client takes them, through the
   stream path of `@leyyo/server`: a client that stops reading is cut after the server's
   `streamWriteStallMs` (60 seconds by default, `SERVER_STREAM_WRITE_STALL_MS`).
+- The same client may stream a subscription, one per request. An endpoint streams at most
+  `maxSubscriptions` of them at once in a process (1000 by default, `0` for no limit:
+  `graphqlHttp.mount(runtime, { maxSubscriptions: 200 })`); one more is answered 429
+  (`SubscriptionLimitError`) before it runs. When the client goes away its source is stopped at
+  once and `GRAPHQL_SIGNAL` is aborted, also while the subscription waits for an event
+  (graphql-t262, graphql-t263). The limit is over all clients, so one client can use it up: a
+  public endpoint also needs a limit per caller (`@leyyo/caller-limit`). Many subscriptions of one
+  client belong on `@leyyo/graphql-ws`.
+
+  **Behaviour change (2026-12-24):** before, the number was not limited, and the source of a client
+  that had left stayed open until its next event.
+
 - The correlation id of the request comes back in the answer; middleware reads the request
   through `HTTP_REQUEST`.
 - A request GraphQL cannot run (no query, variables that are not an object, an operation name

@@ -693,6 +693,29 @@ describe('persisted queries (graphql-7)', () => {
     testMatch.same(bodyOf(cached), { data: { hello: 'hi' } });
   });
 
+  test('[graphql-t268] a text that cannot run is not kept for its hash', async () => {
+    const memory = server();
+    // Not GraphQL, no field of the schema, more tokens than allowed.
+    for (const text of ['x'.repeat(1000), '{ nothing }', `{ ${'hello '.repeat(10_001)}}`]) {
+      const hash = createHash('sha256').update(text).digest('hex');
+      const asked = { persistedQuery: { version: 1, sha256Hash: hash } };
+      const sent = await memory.inject({
+        method: 'POST',
+        path: '/notes-api/graphql',
+        body: { query: text, extensions: asked },
+      });
+      assert.equal(sent.status, 400);
+      const alone = await memory.inject({
+        method: 'POST',
+        path: '/notes-api/graphql',
+        body: { extensions: asked },
+      });
+      testMatch.like(bodyOf(alone), {
+        errors: [{ extensions: { name: 'leyyo.graphql.PersistedQueryNotFoundError' } }],
+      });
+    }
+  });
+
   test('[graphql-t258] a text without the hash sent, or an extension of another shape, is refused', async () => {
     const memory = server();
     const mismatch = await memory.inject({

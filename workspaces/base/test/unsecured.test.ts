@@ -10,11 +10,12 @@ import {
   Output,
   PipelineSettings,
   registry,
-  setFqn,
   type AnyClass,
 } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { graphqlEngine, GraphqlQuery, GraphqlResolver, type GraphqlRuntime } from '@leyyo/graphql';
+import { NamedResolver } from './fixtures-app/named.resolver.ts';
+import { ProbeResolver } from './fixtures-package/probe.resolver.ts';
 
 /** A security middleware as `@leyyo/security` tags its own: `security`. */
 const securedDef = defineCheck({
@@ -67,22 +68,15 @@ class StockResolver {
   }
 }
 
-@GraphqlResolver()
-class ProbeResolver {
-  @GraphqlQuery()
-  @Output('string')
-  probe(): string {
-    return 'ok';
-  }
-}
-setFqn(ProbeResolver, 'leyyo.probe.ProbeResolver');
-
 const RESOLVERS: readonly AnyClass[] = [ShopResolver, StockResolver, ProbeResolver];
 
-function runtime(pipeline = new PipelineSettings()): GraphqlRuntime {
+function runtime(
+  pipeline = new PipelineSettings(),
+  resolvers: readonly AnyClass[] = RESOLVERS,
+): GraphqlRuntime {
   return graphqlEngine.create({
-    resolvers: RESOLVERS,
-    container: new Container({ classes: [...RESOLVERS] }),
+    resolvers,
+    container: new Container({ classes: [...resolvers] }),
     pipeline,
   });
 }
@@ -171,5 +165,14 @@ describe('resolvers without security', () => {
     const result = await runtime().execute({ query: '{ open }' });
     testMatch.same(targets(), ['ShopResolver.open']);
     testMatch.same(result.data, { open: 'open' });
+  });
+
+  test('[graphql-t271] a resolver of the application named leyyo.* is checked too; one of a package is not', async () => {
+    config.load({ sources: [testTool.source({ DEPLOY_ENV: 'production' })] });
+    const targets = warned();
+    const server = runtime(new PipelineSettings(), [NamedResolver, ProbeResolver]);
+    testMatch.same(targets(), ['NamedResolver.named']);
+    const result = await server.execute({ query: '{ named probe }' });
+    testMatch.same(result.data, { named: null, probe: 'ok' });
   });
 });

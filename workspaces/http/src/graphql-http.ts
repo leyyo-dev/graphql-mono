@@ -12,6 +12,7 @@ import {
 } from '@leyyo/core';
 import { joinPath } from '@leyyo/common-http';
 import {
+  GRAPHQL_SIGNAL,
   GraphqlConfig,
   graphqlErrors,
   graphqlLanguage,
@@ -31,12 +32,20 @@ import {
   type HttpReply,
   type HttpRequest,
 } from '@leyyo/server';
-import { getOperationAST, parse, type ExecutionResult } from 'graphql';
+import { getOperationAST, parse, type ExecutionResult, type OperationTypeNode } from 'graphql';
+import { SubscriptionLimitError } from './subscription-limit.error.ts';
 
 /** Options of `graphqlHttp.mount`. */
 export interface GraphqlHttpOptions {
   /** The path below the context path; `/graphql` by default. */
   readonly path?: string;
+  /**
+   * The most subscriptions the endpoint streams at once in this process, over every client; 1000 by
+   * default, `0` for none. One more is answered 429 (`SubscriptionLimitError`) before it runs.
+   * Over HTTP each subscription is a request of its own, so there is no limit per connection, as
+   * `maxOperations` of `@leyyo/graphql-ws` is.
+   */
+  readonly maxSubscriptions?: number;
 }
 
 /** Serves a GraphQL runtime over HTTP (GraphQL over HTTP: `POST` and `GET` with JSON). */
@@ -55,6 +64,8 @@ export interface GraphqlHttp {
    * `.http(...)`, else `SERVER_IS_BAGGAGE_TRUSTED`); without one `PROPAGATION_TRUSTED_KINDS` of
    * `@leyyo/core` decides (none by default). The trace context is read either way.
    * @see GraphQL over HTTP
+   * A client that accepts `multipart/mixed` may stream a subscription too, at most
+   * `maxSubscriptions` at once; its source ends when the client goes away.
    * @throws {DeveloperError} `leyyo.graphql.no-server` when no HTTP server is attached.
    */
   mount(runtime: GraphqlRuntime, options?: GraphqlHttpOptions): readonly HttpProviderRoute[];
@@ -64,8 +75,17 @@ const GRAPHQL_MEDIA = 'application/graphql-response+json; charset=utf-8';
 const MULTIPART_MEDIA = 'multipart/mixed; boundary="-"; deferSpec=20220824';
 const JSON_MEDIA = 'application/json; charset=utf-8';
 
+/** The default of `maxSubscriptions`. */
+const MAX_SUBSCRIPTIONS = 1000;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The subscriptions an endpoint streams, and the most it may. */
+interface Streams {
+  open: number;
+  readonly max: number;
+}
 
 /** A request GraphQL cannot run, before any operation starts. */
 interface Refusal {
@@ -88,10 +108,15 @@ class GraphqlHttpImpl implements GraphqlHttp {
       );
     }
     const path = joinPath(server.contextPath, options.path ?? '/graphql');
+    // One count for both methods.
+    const streams: Streams = {
+      open: 0,
+      max: (options.maxSubscriptions ?? MAX_SUBSCRIPTIONS) || Infinity,
+    };
     const routes: HttpProviderRoute[] = (['POST', 'GET'] as const).map((method) => ({
       method,
       path,
-      handle: (request) => this._handle(runtime, server, request),
+      handle: (request) => this._handle(runtime, server, request, streams),
     }));
     // Through httpServer, so its dispatch (the service's own bulk) answers them too.
     for (const route of routes) {
@@ -104,9 +129,21 @@ class GraphqlHttpImpl implements GraphqlHttp {
     runtime: GraphqlRuntime,
     server: HttpServerProvider,
     request: HttpRequest,
+    streams: Streams,
   ): Promise<HttpReply> {
     const isLegacy = this._isLegacy(request.headers['accept']);
-    const read = this._read(request);
+    // A client that accepts multipart/mixed takes an answer in parts (@defer, @stream).
+    const isMultipart = /multipart\/mixed/i.test(request.headers['accept'] ?? '');
+    let read = this._read(request);
+    let release = (): void => undefined;
+    const isStreamed = !('status' in read) && isMultipart && this._kindOf(read) === 'subscription';
+    if (isStreamed) {
+      if (streams.open >= streams.max) {
+        read = this._refuse(new SubscriptionLimitError({ maxSubscriptions: streams.max }));
+      } else {
+        release = this._take(streams);
+      }
+    }
     if ('status' in read) {
       // The error of a refused request, in the envelope of the operations' errors (its name in
       // `extensions`), in the default language: no caller middleware ran.
@@ -125,10 +162,8 @@ class GraphqlHttpImpl implements GraphqlHttp {
     // Read after the operation, in its context, where the middleware set the language: the locale
     // the language policy of leyyo/core accepted (`pt-BR` with @leyyo/i18n-locale, else `pt`).
     let languageOf = (): GraphqlCallLanguage => graphqlLanguage.read();
-    // A client that accepts multipart/mixed takes an answer in parts (@defer, @stream).
-    const isMultipart = /multipart\/mixed/i.test(request.headers['accept'] ?? '');
     const run = isMultipart ? runtime.subscribe.bind(runtime) : runtime.execute.bind(runtime);
-    const result = await run(read, () => {
+    const prepare = (): void => {
       languageOf = asl.bind(() => graphqlLanguage.read());
       const given = correlation.fromHeaders(request.headers);
       if (given !== undefined) {
@@ -139,11 +174,23 @@ class GraphqlHttpImpl implements GraphqlHttp {
       // from a trusted caller: `isBaggageTrusted` of the HTTP server when set, as its own routes,
       // else `PROPAGATION_TRUSTED_KINDS` of @leyyo/core.
       propagation.fromInbound(request.headers, { trusted: server.isBaggageTrusted });
-    }, [
-      [HTTP_REQUEST, request],
-      [CALL_REQUEST, request],
-    ]);
+    };
+    let result: Awaited<ReturnType<typeof run>>;
+    try {
+      result = await run(read, prepare, [
+        [HTTP_REQUEST, request],
+        [CALL_REQUEST, request],
+        // A client that leaves while its subscription still opens.
+        ...(isStreamed && request.signal !== undefined
+          ? ([[GRAPHQL_SIGNAL, request.signal]] as const)
+          : []),
+      ]);
+    } catch (e) {
+      release();
+      throw e;
+    }
     if (Symbol.asyncIterator in result) {
+      const parts = this._parts(result, release);
       // The parts are not known yet: only a call with a language of its own names it.
       const call = languageOf();
       return {
@@ -156,10 +203,14 @@ class GraphqlHttpImpl implements GraphqlHttp {
         stream: {
           format: 'multipart',
           contentType: MULTIPART_MEDIA,
-          chunks: this._parts(result),
+          chunks: parts,
+          stop: () => {
+            void parts.return();
+          },
         },
       };
     }
+    release();
     // A client of application/json reads the errors of an operation from the body, never from
     // the status.
     const status = isLegacy ? 200 : this._statusOf(result);
@@ -212,8 +263,10 @@ class GraphqlHttpImpl implements GraphqlHttp {
       query,
       ...(isRecord(variables) ? { variables } : {}),
       ...(typeof operationName === 'string' ? { operationName } : {}),
+      // Kept by the runtime, once it found that the query can run.
+      ...(persisted?.persistedHash === undefined ? {} : { persistedHash: persisted.persistedHash }),
     };
-    if (request.method === 'GET' && this._isMutation(operation)) {
+    if (request.method === 'GET' && this._kindOf(operation) === 'mutation') {
       return this._refuse(new MutationOverGetError(), { Allow: 'POST' });
     }
     return operation;
@@ -295,15 +348,26 @@ class GraphqlHttpImpl implements GraphqlHttp {
     };
   }
 
-  /** Whether a `GET` asks for a mutation; a query that does not parse is left to the runtime. */
-  private _isMutation(request: GraphqlRequest): boolean {
+  /** Takes a place among the streamed subscriptions; the function gives it back, once. */
+  private _take(streams: Streams): () => void {
+    streams.open++;
+    let isTaken = true;
+    return () => {
+      if (isTaken) {
+        isTaken = false;
+        streams.open--;
+      }
+    };
+  }
+
+  /** What the request asks for; `undefined` for a query that is left to the runtime to refuse. */
+  private _kindOf(request: GraphqlRequest): OperationTypeNode | undefined {
     try {
       // Within the token limit of the runtime, so a long query is not parsed through twice.
       const document = parse(request.query, { maxTokens: config.get(GraphqlConfig).maxTokens });
-      const operation = getOperationAST(document, request.operationName);
-      return operation?.operation === 'mutation';
+      return getOperationAST(document, request.operationName)?.operation;
     } catch {
-      return false;
+      return undefined;
     }
   }
 
@@ -338,14 +402,61 @@ class GraphqlHttpImpl implements GraphqlHttp {
 
   /**
    * The parts of an answer as `multipart/mixed` (the incremental delivery of GraphQL over HTTP,
-   * `deferSpec=20220824`): each payload a JSON part, then the closing boundary.
-   * @yields {string} Each part as it comes.
+   * `deferSpec=20220824`): each payload a JSON part, then the closing boundary. Written by hand, not
+   * as a generator: the `return()` of a generator waits for its pending `next()`, so a client that
+   * left would hold the source of a silent subscription until its next event. `ended` runs once
+   * the payloads ended, failed or were stopped.
    */
-  private async *_parts(payloads: AsyncIterable<GraphqlPayload>): AsyncGenerator<string> {
-    for await (const payload of payloads) {
-      yield `\r\n---\r\nContent-Type: application/json; charset=utf-8\r\n\r\n${JSON.stringify(payload)}`;
-    }
-    yield '\r\n-----\r\n';
+  private _parts(
+    payloads: AsyncIterable<GraphqlPayload>,
+    ended: () => void,
+  ): AsyncIterableIterator<string> & { return(): Promise<IteratorResult<string>> } {
+    const iterator = payloads[Symbol.asyncIterator]();
+    const done: IteratorReturnResult<undefined> = { done: true, value: undefined };
+    let isEnded = false;
+    let stopping: Promise<void> | undefined;
+    const stop = async (): Promise<void> => {
+      try {
+        await iterator.return?.();
+      } catch {
+        // The client is gone: nobody waits for what the source failed with.
+      } finally {
+        ended();
+      }
+    };
+    return {
+      [Symbol.asyncIterator]() {
+        return this;
+      },
+      async next() {
+        if (isEnded) {
+          return done;
+        }
+        let step: IteratorResult<GraphqlPayload>;
+        try {
+          step = await iterator.next();
+        } catch (e) {
+          isEnded = true;
+          ended();
+          throw e;
+        }
+        if (step.done !== true) {
+          return {
+            done: false,
+            value: `\r\n---\r\nContent-Type: application/json; charset=utf-8\r\n\r\n${JSON.stringify(step.value)}`,
+          };
+        }
+        isEnded = true;
+        ended();
+        return { done: false, value: '\r\n-----\r\n' };
+      },
+      async return() {
+        isEnded = true;
+        stopping ??= stop();
+        await stopping;
+        return done;
+      },
+    };
   }
 
   private _reply(

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphql-http",
-  "version": "2.0.34",
+  "version": "2.0.35",
   "description": "The GraphQL endpoint of a Leyyo service, served by the http-server of @leyyo/server",
   "keywords": [
     "leyyo",
@@ -66,6 +66,7 @@
     "@leyyo/common-http": "^2.0.0",
     "@leyyo/core": "^2.0.140",
     "@leyyo/server": "^2.0.12",
+    "@leyyo/server-node": "^2.0.0",
     "graphql": "^17.1.0",
     "@leyyo/graphql": "^2.0.52",
     "@leyyo/http": "^2.0.0",

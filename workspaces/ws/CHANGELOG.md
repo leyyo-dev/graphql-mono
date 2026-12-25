@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.31 (2026-12-25)
+
+graphql: Leyyo's own resolvers are told by their package, not by a name; limits and subscriptions
+
 ## 2.0.30 (2026-12-14)
 
 Raise the @leyyo/graphql floor of the hosts to the version with graphqlLazy

@@ -34,6 +34,9 @@ import { NodeHttpProvider } from '@leyyo/server-node';
 import { createClient, type Client } from 'graphql-ws';
 import WebSocket from 'ws';
 
+/** The open sources of `quiet`, and the queries `held` waits in. */
+const quiet = { live: 0, held: 0, gate: Promise.resolve() };
+
 class TickDto {
   @Field('leyyo.core.Integer')
   n!: number;
@@ -133,6 +136,32 @@ class TickResolver {
     });
   }
 
+  /** Silent: no event, until its signal is aborted. */
+  @GraphqlSubscription()
+  @Output(TickDto)
+  @NoInput()
+  async *quiet(_input: undefined, ctx: HandlerContext): AsyncIterable<TickDto> {
+    const signal = ctx.get(GRAPHQL_SIGNAL);
+    quiet.live++;
+    try {
+      yield Object.assign(new TickDto(), { n: 1 });
+      await new Promise((resolve) => {
+        signal.addEventListener('abort', resolve, { once: true });
+      });
+    } finally {
+      quiet.live--;
+    }
+  }
+
+  /** A query that takes until the test ends it. */
+  @GraphqlQuery()
+  @Output('leyyo.core.PlainText')
+  async held(): Promise<string> {
+    quiet.held++;
+    await quiet.gate;
+    return 'held';
+  }
+
   @GraphqlSubscription()
   @Output(TickDto)
   async *forever(): AsyncIterable<TickDto> {
@@ -168,9 +197,12 @@ const clientOf = (
   params: Record<string, unknown> = {},
   headers: Record<string, string> = {},
   to = url,
+  isKept = false,
 ): Client =>
   createClient({
     url: to,
+    // By default the client closes its connection once no operation is left.
+    lazy: !isKept,
     connectionParams: params,
     retryAttempts: 0,
     webSocketImpl: class extends WebSocket {
@@ -393,6 +425,40 @@ describe('guards of the connection', () => {
     await running.next();
     await assert.rejects(all(client.iterate({ query: '{ whoami }' })));
     await running.return?.();
+    await vi.waitFor(async () => {
+      assert.equal((await all(client.iterate({ query: '{ whoami }' }))).length, 1);
+    });
+    await client.dispose();
+  });
+
+  test('[graphql-t265] the source of a silent subscription ends when its client completes it, on a connection that stays open', async () => {
+    const client = clientOf({}, {}, url, true);
+    for (let round = 0; round < 5; round++) {
+      const running = client.iterate({ query: 'subscription { quiet { n } }' });
+      await running.next();
+      assert.equal(quiet.live, 1);
+      await running.return?.();
+      await vi.waitFor(() => {
+        assert.equal(quiet.live, 0);
+      });
+    }
+    await client.dispose();
+  });
+
+  test('[graphql-t266] an operation the client completed counts for maxOperations until its work ends', async () => {
+    let release = (): void => undefined;
+    quiet.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const client = clientOf({}, {}, openUrl, true);
+    const running = client.iterate({ query: '{ held }' });
+    void running.next().catch(() => undefined);
+    await vi.waitFor(() => {
+      assert.equal(quiet.held, 1);
+    });
+    await running.return?.();
+    await assert.rejects(all(client.iterate({ query: '{ whoami }' })));
+    release();
     await vi.waitFor(async () => {
       assert.equal((await all(client.iterate({ query: '{ whoami }' }))).length, 1);
     });

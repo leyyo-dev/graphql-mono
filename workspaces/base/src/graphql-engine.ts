@@ -56,6 +56,7 @@ import { graphqlErrors } from './graphql-errors.ts';
 import { GRAPHQL_SIGNAL } from './graphql-signal.ts';
 import { GraphqlConfig } from './config/graphql.config.ts';
 import { IntrospectionOffError } from './introspection-off.error.ts';
+import { persistedQueries } from './persisted-queries.ts';
 import { QueryTooDeepError } from './query-too-deep.error.ts';
 import { queryCost } from './query-cost.ts';
 import { QueryTooCostlyError } from './query-too-costly.error.ts';
@@ -116,6 +117,11 @@ export interface GraphqlRequest {
   readonly query: string;
   readonly variables?: Readonly<Record<string, unknown>>;
   readonly operationName?: string;
+  /**
+   * The hash to keep the query for once it is found valid and within the limits, as
+   * `persistedQueries.resolve` gave it.
+   */
+  readonly persistedHash?: string;
 }
 
 /**
@@ -764,6 +770,9 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
       }
     } catch (e) {
       return this._limitRefused(e);
+    }
+    if (request.persistedHash !== undefined) {
+      persistedQueries.keep(request.persistedHash, request.query);
     }
     const kind = operation.operation;
     if (kind === 'subscription' && !isSubscribing) {

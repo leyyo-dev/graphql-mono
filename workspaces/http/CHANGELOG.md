@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.35 (2026-12-25)
+
+graphql: Leyyo's own resolvers are told by their package, not by a name; limits and subscriptions
+
 ## 2.0.33 (2026-12-16)
 
 graphql-http: peer floor of @leyyo/graphql for persistedQueries

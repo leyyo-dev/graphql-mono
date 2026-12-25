@@ -1,0 +1,5 @@
+{
+  "leyyo.graphql.http.error": {
+    "SubscriptionLimitError": "The server streams {{maxSubscriptions}} subscriptions already; try again later"
+  }
+}

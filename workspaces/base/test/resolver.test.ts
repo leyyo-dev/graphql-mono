@@ -1,7 +1,7 @@
 import { describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import type { DeveloperError } from '@leyyo/core';
-import { formatType, Input, Output, stereotypes, type AnyClass } from '@leyyo/core';
+import { formatType, Input, Output, registry, stereotypes, type AnyClass } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   GraphqlField,
@@ -215,6 +215,8 @@ describe('mistakes', () => {
           return undefined;
         }
       }
+      // Held at the import, thrown by the start's check (nvl-1021).
+      registry.check();
       return resolversOf(TwiceResolver);
     }) as DeveloperError | undefined;
     // The three are aliases of one definition, so the core refuses the second one.

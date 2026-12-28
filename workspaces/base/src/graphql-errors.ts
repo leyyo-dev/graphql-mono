@@ -11,6 +11,7 @@ import {
   type HandlerResult,
 } from '@leyyo/core';
 import { GraphQLError } from 'graphql';
+import { FQN } from './leyyo/namespace.ts';
 
 /** An error to answer, as an error filter sees it (`graphqlErrors.addFilter`). */
 export interface GraphqlErrorCase {
@@ -58,7 +59,7 @@ export interface GraphqlErrors {
   $testReset(): void;
 }
 
-const log = logger.named('leyyo.graphql.GraphqlErrors');
+const log = logger.named(FQN.of('GraphqlErrors'));
 
 class GraphqlErrorsImpl implements GraphqlErrors {
   private _filters: GraphqlErrorFilter[] = [];

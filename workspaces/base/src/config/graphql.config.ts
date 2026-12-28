@@ -1,10 +1,11 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /**
  * Limits of the operations a GraphQL runtime runs (`GRAPHQL_*`); read for every operation, the
  * closing of resolvers without security when a runtime is created.
  */
-@Config('leyyo.graphql.GraphqlConfig', { prefix: 'GRAPHQL' })
+@Config(FQN, { prefix: 'GRAPHQL' })
 export class GraphqlConfig {
   /** The deepest nesting of fields an operation may ask for (`GRAPHQL_MAX_DEPTH`). */
   @Field('leyyo.core.Integer')

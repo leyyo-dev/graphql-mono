@@ -26,6 +26,7 @@ import { HttpServerProvider, originCheck } from '@leyyo/server';
 import { GraphQLError, parse, type ExecutionArgs } from 'graphql';
 import { CloseCode, handleProtocols, makeServer, type ServerOptions } from 'graphql-ws';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Options of `graphqlWs.mount`. */
 export interface GraphqlWsOptions {
@@ -164,7 +165,7 @@ const CLOSE_TIMEOUT_MS = 5_000;
 const MAX_BUFFERED_BYTES = 4_194_304;
 
 class GraphqlWsImpl implements GraphqlWs {
-  private readonly _log = logger.named('leyyo.graphql.GraphqlWs');
+  private readonly _log = logger.named(FQN.of('GraphqlWs'));
 
   mount(runtime: GraphqlRuntime, options: GraphqlWsOptions = {}): GraphqlWsEndpoint {
     const http = provider.find(HttpServerProvider);

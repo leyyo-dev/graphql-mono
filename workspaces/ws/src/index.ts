@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { GraphqlWsHost } from './graphql-ws.host.ts';
 export {

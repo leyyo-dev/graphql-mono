@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { GraphqlHttpHost } from './graphql-http.host.ts';
 export { SubscriptionLimitError } from './subscription-limit.error.ts';

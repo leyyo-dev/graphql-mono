@@ -1,5 +1,5 @@
 import { BadRequestError, ErrorDef } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** An operation asks for the schema (`__schema`, `__type`) while introspection is off. */
 @ErrorDef(FQN, {

@@ -66,8 +66,9 @@ import { graphqlLazy, type GraphqlLazyResolver } from './graphql-lazy.ts';
 import { resolverClasses, resolversOf, type GraphqlEndpoint } from './resolver.ts';
 import { schemaBuilder } from './schema-builder.ts';
 import { unsecuredResolvers } from './unsecured-resolvers.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.graphql.GraphqlRuntime');
+const log = logger.named(FQN.of('GraphqlRuntime'));
 
 /** Options of `graphqlEngine.create`. */
 export interface GraphqlEngineOptions {

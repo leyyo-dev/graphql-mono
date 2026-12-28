@@ -1,4 +1,5 @@
 import { token } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * The abort signal of the running GraphQL operation, in the handler context of the operation and
@@ -9,4 +10,4 @@ import { token } from '@leyyo/core';
  * that left never keeps it waiting:
  * `for (;;) { yield await bus.next({ signal: ctx.get(GRAPHQL_SIGNAL) }); }`.
  */
-export const GRAPHQL_SIGNAL = token<AbortSignal>('leyyo.graphql.Signal');
+export const GRAPHQL_SIGNAL = token<AbortSignal>(FQN.of('Signal'));

@@ -1,5 +1,5 @@
 import { BadRequestError, ErrorDef } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** An operation asks for more fields than `GRAPHQL_MAX_FIELDS`. */
 @ErrorDef(FQN, {

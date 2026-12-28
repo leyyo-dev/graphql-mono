@@ -1,4 +1,5 @@
 import { builtin, defineEndpoint, DeveloperError, registry, type DecoratorDef } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
 
 /** Options of `@GraphqlReference` as stored. */
 export interface GraphqlReferenceOptions {
@@ -42,9 +43,9 @@ function checkFieldSet(fields: string, decorator: string): void {
   }
 }
 
-const referenceDef = builtin('leyyo.graphql.federation.GraphqlReference', () =>
+const referenceDef = builtin(FQN.of('GraphqlReference'), () =>
   defineEndpoint<GraphqlReferenceOptions>({
-    fqn: 'leyyo.graphql.federation.GraphqlReference',
+    fqn: FQN.of('GraphqlReference'),
     context: 'graphql',
     validate: (options) => {
       for (const keys of options.keys) {
@@ -66,9 +67,9 @@ export const GraphqlReference = referenceDef.factory((keys?: string | readonly s
   referenceDef.decorate({ keys: keys === undefined ? ['id'] : [keys].flat() }),
 );
 
-const keyDef = builtin('leyyo.graphql.federation.GraphqlKey', () =>
+const keyDef = builtin(FQN.of('GraphqlKey'), () =>
   registry.define<GraphqlKeyOptions, 'class'>({
-    fqn: 'leyyo.graphql.federation.GraphqlKey',
+    fqn: FQN.of('GraphqlKey'),
     targets: ['class'],
     repeat: 'multiple',
     validate: (options) => {
@@ -144,9 +145,9 @@ export const GraphqlProvides = providesDef.factory((fields: string) =>
   providesDef.decorate({ fields }),
 );
 
-const tagDef = builtin('leyyo.graphql.federation.GraphqlTag', () =>
+const tagDef = builtin(FQN.of('GraphqlTag'), () =>
   registry.define<GraphqlTagOptions, 'class' | 'field' | 'method'>({
-    fqn: 'leyyo.graphql.federation.GraphqlTag',
+    fqn: FQN.of('GraphqlTag'),
     targets: ['class', 'field', 'method'],
     repeat: 'multiple',
   }),

@@ -16,6 +16,7 @@ import {
   type TypeInput,
   type TypeNode,
 } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * Where a resolver method sits in the schema: a root field of `Query`, `Mutation` or
@@ -111,9 +112,9 @@ function checkName(name: string | undefined, kind: GraphqlOperationKind): void {
   }
 }
 
-const resolverDef = builtin('leyyo.graphql.GraphqlResolver', () =>
+const resolverDef = builtin(FQN.of('GraphqlResolver'), () =>
   defineHost<AnyClass | undefined>({
-    fqn: 'leyyo.graphql.GraphqlResolver',
+    fqn: FQN.of('GraphqlResolver'),
     context: 'graphql',
     stereotype: 'resolver',
     validate: (type) => {
@@ -139,9 +140,9 @@ const resolverDef = builtin('leyyo.graphql.GraphqlResolver', () =>
  */
 export const GraphqlResolver = resolverDef.factory((type?: AnyClass) => resolverDef.decorate(type));
 
-const operationDef = builtin('leyyo.graphql.GraphqlOperation', () =>
+const operationDef = builtin(FQN.of('GraphqlOperation'), () =>
   defineEndpoint<GraphqlOperationOptions>({
-    fqn: 'leyyo.graphql.GraphqlOperation',
+    fqn: FQN.of('GraphqlOperation'),
     context: 'graphql',
     validate: (options) => {
       checkName(options.name, options.kind);
@@ -150,20 +151,20 @@ const operationDef = builtin('leyyo.graphql.GraphqlOperation', () =>
   }),
 );
 
-const queryDef = builtin('leyyo.graphql.GraphqlQuery', () =>
-  operationDef.alias({ fqn: 'leyyo.graphql.GraphqlQuery', defaults: { kind: 'query' } }),
+const queryDef = builtin(FQN.of('GraphqlQuery'), () =>
+  operationDef.alias({ fqn: FQN.of('GraphqlQuery'), defaults: { kind: 'query' } }),
 );
-const mutationDef = builtin('leyyo.graphql.GraphqlMutation', () =>
-  operationDef.alias({ fqn: 'leyyo.graphql.GraphqlMutation', defaults: { kind: 'mutation' } }),
+const mutationDef = builtin(FQN.of('GraphqlMutation'), () =>
+  operationDef.alias({ fqn: FQN.of('GraphqlMutation'), defaults: { kind: 'mutation' } }),
 );
-const subscriptionDef = builtin('leyyo.graphql.GraphqlSubscription', () =>
+const subscriptionDef = builtin(FQN.of('GraphqlSubscription'), () =>
   operationDef.alias({
-    fqn: 'leyyo.graphql.GraphqlSubscription',
+    fqn: FQN.of('GraphqlSubscription'),
     defaults: { kind: 'subscription' },
   }),
 );
-const fieldDef = builtin('leyyo.graphql.GraphqlField', () =>
-  operationDef.alias({ fqn: 'leyyo.graphql.GraphqlField', defaults: { kind: 'field' } }),
+const fieldDef = builtin(FQN.of('GraphqlField'), () =>
+  operationDef.alias({ fqn: FQN.of('GraphqlField'), defaults: { kind: 'field' } }),
 );
 
 /** Builds the stored options; a name is kept only when given, so the method name stays the default. */
@@ -231,9 +232,9 @@ export const GraphqlField = fieldDef.factory((nameOrOptions?: string | GraphqlFi
   });
 });
 
-const interfaceDef = builtin('leyyo.graphql.GraphqlInterface', () =>
+const interfaceDef = builtin(FQN.of('GraphqlInterface'), () =>
   registry.define({
-    fqn: 'leyyo.graphql.GraphqlInterface',
+    fqn: FQN.of('GraphqlInterface'),
     targets: ['class'],
     // Only the class it is written on: its subclasses implement the interface, they are not one.
     inherit: 'none',
@@ -254,9 +255,9 @@ export function isGraphqlInterface(cls: AnyClass): boolean {
   return registry.has(cls, interfaceDef);
 }
 
-const valueTypeDef = builtin('leyyo.graphql.GraphqlValueType', () =>
+const valueTypeDef = builtin(FQN.of('GraphqlValueType'), () =>
   registry.define({
-    fqn: 'leyyo.graphql.GraphqlValueType',
+    fqn: FQN.of('GraphqlValueType'),
     targets: ['class'],
     // The subclasses are values too: the lookup types of every entity extend `LookupDto`.
     inherit: 'inherit',
@@ -275,9 +276,9 @@ export const GraphqlValueType = valueTypeDef.factory(() => valueTypeDef.decorate
 /** The GraphQL name of a type: `GraphQL`'s form, a letter or `_` first, then letters, digits or `_`. */
 const GRAPHQL_NAME = /^[_A-Za-z][_0-9A-Za-z]*$/;
 
-const nameDef = builtin('leyyo.graphql.GraphqlName', () =>
+const nameDef = builtin(FQN.of('GraphqlName'), () =>
   registry.define<string, 'class'>({
-    fqn: 'leyyo.graphql.GraphqlName',
+    fqn: FQN.of('GraphqlName'),
     targets: ['class'],
     // A name belongs to one type: a subclass is another type and gets its own.
     inherit: 'none',

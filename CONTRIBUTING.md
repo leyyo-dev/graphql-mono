@@ -31,7 +31,7 @@ The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: 
 every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
 standard TC39 decorators, `@leyyo/core` imported first.
 
-- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+- Every package registers itself with `packageGuard` in `src/leyyo/guard.ts`, the first import of its
   `index.ts`.
 - A `@Lazy() @GraphqlResolver()` class (common-1665) is known at start by its record
   (`lazyRecords.of('resolver')`, written by `leyyo gen` with `LAZY_KINDS` of leyyo/cli-mono):

@@ -1,4 +1,5 @@
 import { defineAslRules } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What the context knows about the running GraphQL operation and resolver. */
 export interface GraphqlCallFields {
@@ -17,7 +18,7 @@ export interface GraphqlCallFields {
  * The running GraphQL call, written by the engine: `operationType` and `operationName` once per
  * operation, `field` in the fork of each resolver call. Small values only; never `propagate`.
  */
-export const graphqlCall = defineAslRules<GraphqlCallFields>('leyyo.graphql.GraphqlCall', {
+export const graphqlCall = defineAslRules<GraphqlCallFields>(FQN.of('GraphqlCall'), {
   operationType: {
     type: "'query' | 'mutation' | 'subscription'",
     kinds: ['graphql'],

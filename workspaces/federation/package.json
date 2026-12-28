@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphql-federation",
-  "version": "2.0.21",
+  "version": "2.0.22",
   "description": "A Leyyo GraphQL service as a subgraph of Apollo Federation 2: _service and _entities, @key from its reference resolvers, the federation directives on its types and fields",
   "keywords": [
     "leyyo",
@@ -41,7 +41,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -57,15 +57,15 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.321",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/graphql": "^2.0.48",
     "graphql": "^17.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.321",
+    "@leyyo/core": "^2.0.322",
     "@leyyo/graphql": "^2.0.48",
-    "@leyyo/test": "^2.0.0",
-    "@leyyo/test-velo": "^2.0.13",
+    "@leyyo/test": "^2.0.52",
+    "@leyyo/test-velo": "^2.0.29",
     "graphql": "^17.1.0",
     "vitest": "^5.0.5"
   }

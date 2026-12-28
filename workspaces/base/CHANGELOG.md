@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.61 (2026-12-28)
+
+leyyo build and leyyo extract in place of the build chain and leyyo gen (cli-1087)
+
 ## 2.0.60 (2026-12-28)
 
 errorI18n and Timeout of the core (common-2286); leyyo extract in the hints (cli-1087)

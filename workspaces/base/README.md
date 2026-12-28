@@ -70,7 +70,7 @@ ends or the client stops (`return()`); one that answers once is a developer erro
 (`leyyo.graphql.subscription-not-iterable`).
 
 Without `@Input` / `@Output` a method takes its types from its signature in `types.json`, as
-`leyyo gen` records it: the type of its first parameter as the arguments, its return type
+`leyyo extract` records it: the type of its first parameter as the arguments, its return type
 (`Promise<T>` and a stream of `T` as `T`) as the result, the record of the nearest parent class
 when the class has none (`typeRecords.signatureOf` of `@leyyo/core`, as for an HTTP route). So a
 plain interface of a `-types` package types a resolver with no DTO class; a written decorator
@@ -118,8 +118,8 @@ export class ReportResolver {
 }
 ```
 
-The schema is built at start, so `leyyo gen` writes what it needs into the class's record
-(`src/leyyo.lazy.gen.ts`, kind `resolver`): each `@GraphqlQuery`, `@GraphqlMutation` and
+The schema is built at start, so `leyyo extract` writes what it needs into the class's record
+(`src/leyyo/gen/lazy.ts`, kind `resolver`): each `@GraphqlQuery`, `@GraphqlMutation` and
 `@GraphqlSubscription` with its name, and the `@Input` / `@Output` of the method as written (a type
 name, not a class: the record holds literals); without them the signature of `types.json`, as for
 an eager resolver. `graphqlEngine.create()` (and `GraphqlHttpHost`, `GraphqlWsHost`) puts these
@@ -128,7 +128,7 @@ from then on every call runs as on an eager resolver (graphql-t244, graphql-t249
 fails answers the field with a hidden error, logs `leyyo.graphql.lazy-load-failed`, and the next
 call loads again (graphql-t245).
 
-- The loaded class is compared with its record; a stale record (`leyyo gen` not run after the class
+- The loaded class is compared with its record; a stale record (`leyyo extract` not run after the class
   changed) is the developer warning `leyyo.core.lazy.stale.record`, and a field the class no longer
   has with the same kind and name fails with `leyyo.graphql.lazy-field-missing` until the next
   start. A class with a record imported before the start (`LEYYO_LAZY=off`) is served from its
@@ -278,7 +278,7 @@ their order (graphql-t44).
 
 A field resolver that takes no arguments carries `@NoInput()` (of `@leyyo/core`) and names its
 first parameter `_input: undefined`. Without it, a method whose input has no type (`_input:
-unknown`, no `@Input`, no signature recorded by `leyyo gen`) is refused at `graphqlEngine.create`
+unknown`, no `@Input`, no signature recorded by `leyyo extract`) is refused at `graphqlEngine.create`
 (`leyyo.core.handler.untyped-input`: "The input of X.customer is unknown"), as an unchecked input
 would be.
 

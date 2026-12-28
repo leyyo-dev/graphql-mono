@@ -13,7 +13,7 @@ import {
   defineLiteral,
   defineView,
   DeveloperError,
-  errorTexts,
+  errorI18n,
   Expose,
   Field,
   fieldGuard,
@@ -25,7 +25,6 @@ import {
   Input,
   HIDDEN_ERROR_NAME,
   logger,
-  MapErrorTextSource,
   MultipleError,
   NoInput,
   NotFoundError,
@@ -765,16 +764,15 @@ describe('limits', () => {
 
 describe('error texts', () => {
   afterEach(() => {
-    errorTexts.$testReset();
+    errorI18n.$testReset();
     callLanguage.$testReset();
   });
 
   test("[graphql-t57] answers an error in the call's language, the items of a multiple error too", async () => {
-    errorTexts.use(
-      new MapErrorTextSource({
-        tr: { NotFoundError: '{{entity}} {{id}} bulunamadı', MultipleError: 'Birden çok hata' },
-      }),
-    );
+    const translations: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+      tr: { NotFoundError: '{{entity}} {{id}} bulunamadı', MultipleError: 'Birden çok hata' },
+    };
+    errorI18n.use({ text: (key, locale) => translations[locale]?.[key] });
     const result = await runtime().execute({ query: '{ task(id: 3) { id } several }' }, () => {
       callLanguage.set('tr');
     });
@@ -788,7 +786,10 @@ describe('error texts', () => {
   });
 
   test('[graphql-t58] keeps the hidden message of a 5xx in every language', async () => {
-    errorTexts.use(new MapErrorTextSource({ tr: { [HIDDEN_ERROR_NAME]: 'İç hata' } }));
+    const translations: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+      tr: { [HIDDEN_ERROR_NAME]: 'İç hata' },
+    };
+    errorI18n.use({ text: (key, locale) => translations[locale]?.[key] });
     const result = await runtime().execute({ query: '{ broken }' }, () => {
       callLanguage.set('tr');
     });

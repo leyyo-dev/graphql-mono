@@ -34,7 +34,7 @@ standard TC39 decorators, `@leyyo/core` imported first.
 - Every package registers itself with `packageGuard` in `src/leyyo/guard.ts`, the first import of its
   `index.ts`.
 - A `@Lazy() @GraphqlResolver()` class (common-1665) is known at start by its record
-  (`lazyRecords.of('resolver')`, written by `leyyo gen` with `LAZY_KINDS` of leyyo/cli-mono):
+  (`lazyRecords.of('resolver')`, written by `leyyo extract` with `LAZY_KINDS` of leyyo/cli-mono):
   `recordedResolversOf` of `resolver.ts` turns it into root fields without a class, `graphqlLazy`
   (`graphql-lazy.ts`) joins them to the default resolvers of `graphqlEngine.create()` and compares
   a loaded class with its record, and the engine loads the class through `lazyHost` on the first

@@ -1,5 +1,5 @@
 // Resolvers typed by interfaces: their arguments and results are known only from types.json
-// (`leyyo gen`), so the methods have no @Input / @Output and the types no class (graphql-209).
+// (`leyyo extract`), so the methods have no @Input / @Output and the types no class (graphql-209).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,7 +61,7 @@ class OrderResolver {
   }
 }
 
-/** Writes the types.json `leyyo gen` would write for `OrderResolver`, as the application's. */
+/** Writes the types.json `leyyo extract` would write for `OrderResolver`, as the application's. */
 function recordTypes(): void {
   const dir = mkdtempSync(join(tmpdir(), 'leyyo-graphql-interface-'));
   onTestFinished(() => {

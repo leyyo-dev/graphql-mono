@@ -1,4 +1,4 @@
-import { callLanguage, errorTexts, HIDDEN_ERROR_NAMES } from '@leyyo/core';
+import { callLanguage, errorI18n, HIDDEN_ERROR_NAMES } from '@leyyo/core';
 import type { GraphqlPayload } from './graphql-engine.ts';
 
 /** The language of a call as an answer needs it, read in the operation's context. */
@@ -19,7 +19,7 @@ export interface GraphqlLanguage {
   read(): GraphqlCallLanguage;
   /**
    * The locale a payload names (`call.locale`), or `undefined`: an error whose message the error
-   * texts wrote (the process has error texts, `errorTexts.use`, and the error is a public Leyyo
+   * texts wrote (the process has error texts, `errorI18n.use`, and the error is a public Leyyo
    * error: `extensions.name`, not a hidden one of `HIDDEN_ERROR_NAMES`), or data of a call that set a
    * language of its own (`call.given`). GraphQL's own errors (syntax, validation) are English and
    * name none.
@@ -37,7 +37,7 @@ class GraphqlLanguageImpl implements GraphqlLanguage {
     if (hasData && call.given !== undefined) {
       return call.locale;
     }
-    return errorTexts.source !== undefined && this._hasLocalizedError(payload)
+    return errorI18n.source !== undefined && this._hasLocalizedError(payload)
       ? call.locale
       : undefined;
   }

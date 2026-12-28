@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/graphql-federation-compose",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "private": true,
   "description": "Checks the subgraph SDL of @leyyo/graphql-federation against Apollo Federation 2's composition, in-process; private, never published",
   "keywords": [
@@ -47,8 +47,8 @@
   },
   "devDependencies": {
     "@apollo/composition": "^2.14.4",
-    "@leyyo/common-http": "^2.0.0",
-    "@leyyo/core": "^2.0.140",
+    "@leyyo/common-http": "^2.0.102",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/graphql": "*",
     "@leyyo/graphql-federation": "*",
     "@leyyo/test-velo": "^2.0.13",

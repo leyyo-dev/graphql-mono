@@ -241,7 +241,7 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
   graphql-ws itself (its `makeServer`, not `useServer` of `graphql-ws/use/ws`), so failures go to
   the leyyo logger and a close reason never carries an error message.
 - Error texts (as in HTTP): the message of an error, and of each item of a multiple error
-  (`extensions.items`), is in the call's language (`errorTexts.localize`, the language the
+  (`extensions.items`), is in the call's language (`errorI18n.localize`, the language the
   middleware set in the operation's context); a 5xx keeps `Internal error`.
 - `Content-Language` (one rule for every Leyyo transport, 2026-11-16; before, only answers with
   errors carried it, hidden 5xx too): it names the locale of the texts an answer carries
@@ -283,14 +283,14 @@ Format email; each item: ...`); its `@Deprecated` as `@deprecated(reason)`, on f
 ### Lazy resolvers (2026-12-14, common-1665)
 
 - The schema is built at start, so a `@Lazy()` resolver's record carries what the schema reads of
-  its methods: `leyyo gen` (`LAZY_KINDS` of leyyo/cli-mono) records `@GraphqlQuery`,
+  its methods: `leyyo extract` (`LAZY_KINDS` of leyyo/cli-mono) records `@GraphqlQuery`,
   `@GraphqlMutation`, `@GraphqlSubscription`, `@GraphqlField`, `@Input` and `@Output` as written,
   `{ options, methods: [{ member, decorator, args }] }` under the kind `resolver`; a method without
   `@Input` / `@Output` takes its types from `types.json` by `{FQN}.{member}`
   (`typeRecords.handler`), as an eager one takes them from its class. `recordedResolversOf` turns a
   record into endpoints without a `host` (`lazy` names the class).
 - Root fields only: the type of `@GraphqlResolver(Type)` is a class, which a record of literals
-  cannot name (`leyyo gen` reports its options as not literal); a recorded `@GraphqlField` fails the
+  cannot name (`leyyo extract` reports its options as not literal); a recorded `@GraphqlField` fails the
   start.
 - The engine makes one `lazyHost` of `@leyyo/core` per lazy resolver and runtime; the first call
   of a field loads the class, then each recorded field gets the resolve function an eager class

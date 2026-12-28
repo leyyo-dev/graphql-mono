@@ -7,7 +7,7 @@ import {
 } from './resolver.ts';
 
 /**
- * A `@Lazy()` resolver whose class is not loaded: known by the record `leyyo gen` wrote of it, its
+ * A `@Lazy()` resolver whose class is not loaded: known by the record `leyyo extract` wrote of it, its
  * root fields are in the schema from the start and its class loads on the first call of one.
  */
 export interface GraphqlLazyResolver {
@@ -31,7 +31,7 @@ export interface GraphqlLazy {
   of(loaded: readonly AnyClass[]): readonly GraphqlLazyResolver[];
   /**
    * Compares the root fields of a loaded resolver class (kind, name, arguments, result) with its
-   * record. A record that reads otherwise is stale: `leyyo gen` was not run after the class
+   * record. A record that reads otherwise is stale: `leyyo extract` was not run after the class
    * changed, and the schema keeps the recorded fields until the next start. Logged as the developer
    * warning `leyyo.core.lazy.stale.record`; nothing is thrown.
    * @returns `false` when the record is stale; `true` when it fits or there is none.

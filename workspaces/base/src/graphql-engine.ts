@@ -562,7 +562,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
             {
               resolver,
               hint: 'A @Lazy() resolver is known by the FQN of its class, the entry of the unit its record defines; the FQN is a dotted name.',
-              fix: 'Give the class its FQN (@Fqn(FQN)) and run leyyo gen; never edit src/leyyo.lazy.gen.ts by hand.',
+              fix: 'Give the class its FQN (@Fqn(FQN)) and run leyyo extract; never edit src/leyyo/gen/lazy.ts by hand.',
             },
           ),
         unlisted: (resolver) =>
@@ -572,7 +572,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
             {
               resolver,
               hint: 'A @Lazy() resolver is imported through the catalog of @leyyo/core, which finds its file by the entry of the unit its record defines; no defined unit lists the FQN.',
-              fix: 'Import src/leyyo.lazy.gen.ts in the entry of the application, and run leyyo gen.',
+              fix: 'Import src/leyyo/gen/lazy.ts in the entry of the application, and run leyyo extract.',
             },
           ),
         loadFailed: (e, resolver) =>
@@ -580,7 +580,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
             $code: 'leyyo.graphql.lazy-load-failed',
             resolver,
             hint: 'A @Lazy() resolver is imported when the first call of one of its fields comes; the import failed (a missing module, an error at its top level, a dependency of the unit). The field is answered with a hidden error and the next call loads again.',
-            fix: `Check that the file of ${resolver} loads on its own, and run leyyo gen.`,
+            fix: `Check that the file of ${resolver} loads on its own, and run leyyo extract.`,
           }),
       },
       prepare: (target, fqn) => this._prepareLazy(target, fqn, lazy, fieldResolver),
@@ -673,7 +673,7 @@ class GraphqlRuntimeImpl implements GraphqlRuntime {
             resolver: host.fqn,
             member: endpoint.member,
             hint: 'The schema was built at start from the record of the @Lazy() resolver; its class has no such method of the same kind and name any more (a stale record).',
-            fix: 'Run leyyo gen (npm run dev runs it on every change) and start again.',
+            fix: 'Run leyyo extract (npm run dev runs it on every change) and start again.',
           },
         );
         log.error('a lazy GraphQL resolver could not be loaded', stale, {

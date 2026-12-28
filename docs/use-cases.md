@@ -69,7 +69,7 @@ so it cannot be an argument or a result; the team keeps a class next to the inte
 the schema first.
 
 **What Leyyo offers.** A resolver method without `@Input` / `@Output` takes its arguments from the
-type of its first parameter and its result from its return type, as `leyyo gen` recorded them in
+type of its first parameter and its result from its return type, as `leyyo extract` recorded them in
 `types.json` (`Promise<T>` and a stream of `T` as `T`), the way an HTTP route does. The record of
 a parent class serves a resolver that extends it; a written `@Input` or `@Output` still wins, and
 a recorded `void` is a field without arguments.

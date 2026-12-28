@@ -111,7 +111,7 @@ params } }] }` (`leyyo.graphql.OperationInvalidError` 400, `leyyo.graphql.Mutati
   405, `leyyo.core.UnsupportedMediaTypeError` 415), the message from the error texts.
 - `Content-Language`, with `Vary: Accept-Language`, follows the rule of every Leyyo transport: it
   names the locale of the texts the answer carries and is written only when there are such
-  texts: a public Leyyo error while the process has error texts (`errorTexts.use`), or data of a
+  texts: a public Leyyo error while the process has error texts (`errorI18n.use`), or data of a
   call that set a language of its own (the caller middleware found one in `Accept-Language`).
   GraphQL's own errors and a hidden 5xx name none.
 

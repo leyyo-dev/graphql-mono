@@ -13,12 +13,11 @@ import {
   defineEnricher,
   DeveloperError,
   errorHeaders,
-  errorTexts,
+  errorI18n,
   Field,
   Injectable,
   Input,
   languagePolicy,
-  MapErrorTextSource,
   NoInput,
   NotFoundError,
   OnBootstrap,
@@ -149,7 +148,7 @@ afterEach(() => {
   config.$testReset();
   correlation.$testReset();
   httpServer.$testReset();
-  errorTexts.$testReset();
+  errorI18n.$testReset();
   callLanguage.$testReset();
   provider.$testClear('http-server');
   persistedQueries.$testReset();
@@ -312,9 +311,10 @@ describe('endpoint', () => {
   });
 
   test("[graphql-t163] sends Content-Language with errors in the call's language", async () => {
-    errorTexts.use(
-      new MapErrorTextSource({ tr: { NotFoundError: '{{entity}} {{id}} bulunamadı' } }),
-    );
+    const translations: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+      tr: { NotFoundError: '{{entity}} {{id}} bulunamadı' },
+    };
+    errorI18n.use({ text: (key, locale) => translations[locale]?.[key] });
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
     graphqlHttp.mount(runtime(new PipelineSettings().use(turkishDef)));
     const reply = await memory.inject({
@@ -503,9 +503,11 @@ brazilDef.setCallback(() => {
 
 describe('locales', () => {
   test('[graphql-t172] Content-Language is the locale the language policy accepted', async () => {
-    errorTexts.use(
-      new MapErrorTextSource({ pt: { NotFoundError: '{{entity}} {{id}} não encontrado' } }),
-    );
+    const translations: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+      pt: { NotFoundError: '{{entity}} {{id}} não encontrado' },
+    };
+    // The fallback of a locale to its base is the source's own.
+    errorI18n.use({ text: (key, locale) => translations[new Intl.Locale(locale).language]?.[key] });
     const memory = MemoryHttpProvider.create().http({ contextPath: 'notes-api' }).attach();
     graphqlHttp.mount(runtime(new PipelineSettings().use(brazilDef)));
     const ask = (): Promise<HttpReply> =>
@@ -622,11 +624,10 @@ describe('refused requests', () => {
   });
 
   test('[graphql-t176] with error texts the refusal is localized in the default language and says so', async () => {
-    errorTexts.use(
-      new MapErrorTextSource({
-        tr: { OperationInvalidError: 'İsteğin {{field}} alanı {{expected}} olmalı' },
-      }),
-    );
+    const translations: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+      tr: { OperationInvalidError: 'İsteğin {{field}} alanı {{expected}} olmalı' },
+    };
+    errorI18n.use({ text: (key, locale) => translations[locale]?.[key] });
     callLanguage.setDefault('tr');
     const reply = await server().inject({ method: 'POST', path: '/notes-api/graphql', body: {} });
     assert.equal(reply.status, 400);
@@ -652,7 +653,10 @@ describe('Content-Language', () => {
   });
 
   test("[graphql-t178] an error not written by the error texts names nothing: GraphQL's own, hidden 5xx", async () => {
-    errorTexts.use(new MapErrorTextSource({ tr: { NotFoundError: 'bulunamadı' } }));
+    const translations: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+      tr: { NotFoundError: 'bulunamadı' },
+    };
+    errorI18n.use({ text: (key, locale) => translations[locale]?.[key] });
     const memory = server();
     const invalid = await memory.inject({
       method: 'POST',

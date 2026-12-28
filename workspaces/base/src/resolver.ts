@@ -78,7 +78,7 @@ if (!stereotypes.has('resolver')) {
   });
 }
 
-/** The recorded types that stand for no value (`leyyo gen` writes a `void` return as it is). */
+/** The recorded types that stand for no value (`leyyo extract` writes a `void` return as it is). */
 const NO_VALUE: ReadonlySet<string> = new Set(['void', 'undefined']);
 
 /** A GraphQL name: `[_A-Za-z][_0-9A-Za-z]*`, never starting with `__` (reserved for introspection). */
@@ -394,7 +394,7 @@ export function resolversOf(cls: AnyClass): readonly GraphqlEndpoint[] {
     });
   }
   const parent = host.options as AnyClass | undefined;
-  // Without @Input / @Output the type comes from the method's signature in types.json (leyyo gen),
+  // Without @Input / @Output the type comes from the method's signature in types.json (leyyo extract),
   // as for an HTTP route, so a plain interface types the arguments or the result. A recorded
   // `void` is no type: no arguments, or an answer of the JSON scalar.
   const typeOf = (member: string, io: typeof Input | typeof Output): TypeNode | undefined => {
@@ -494,11 +494,11 @@ export function resolverClasses(container: Container = globalContainer): readonl
   return container.classesBy(resolverDef);
 }
 
-/** The kind of the records of `@Lazy()` resolvers (`lazyRecords.of`), as `leyyo gen` writes it. */
+/** The kind of the records of `@Lazy()` resolvers (`lazyRecords.of`), as `leyyo extract` writes it. */
 export const LAZY_RESOLVER_KIND = 'resolver';
 
 /**
- * A method decorator in the record of a `@Lazy()` resolver, as `leyyo gen` writes it: the member,
+ * A method decorator in the record of a `@Lazy()` resolver, as `leyyo extract` writes it: the member,
  * the decorator's name and its arguments as written
  * (`{ member: 'orders', decorator: 'Output', args: ['OrderDto[]'] }`).
  */
@@ -610,7 +610,7 @@ export function recordedResolversOf(fqn: string, data: unknown): readonly Graphq
       {
         resolver: fqn,
         hint: 'The fields of a @Lazy() resolver are put into the schema at start from its record, before its class is loaded; without one it would never run.',
-        fix: 'Give the class a @GraphqlQuery, @GraphqlMutation or @GraphqlSubscription method and run leyyo gen; never edit src/leyyo.lazy.gen.ts by hand.',
+        fix: 'Give the class a @GraphqlQuery, @GraphqlMutation or @GraphqlSubscription method and run leyyo extract; never edit src/leyyo/gen/lazy.ts by hand.',
       },
     );
   }

@@ -1,7 +1,7 @@
 import type { BaseError } from '@leyyo/core';
 import {
   asl,
-  errorTexts,
+  errorI18n,
   logger,
   MultipleError,
   testResets,
@@ -40,7 +40,7 @@ export interface GraphqlErrors {
   /**
    * A failed result as a GraphQL error: the public error, never a code, with
    * `extensions: { name, status, params }` (and `items`, `correlation`). Its message (and the
-   * items' of a multiple error) is in the call's language (`errorTexts.localize`); a 5xx keeps
+   * items' of a multiple error) is in the call's language (`errorI18n.localize`); a 5xx keeps
    * its hidden message. Call it in the operation's context, where the middleware set the language.
    */
   of(result: HandlerResult & { readonly ok: false }): GraphQLError;
@@ -100,7 +100,7 @@ class GraphqlErrorsImpl implements GraphqlErrors {
     // `toErrorResult` hides it: a shown one keeps its message and its items (graphql-9).
     const isHidden =
       result.status >= 500 && (result.error.constructor as typeof BaseError).isShown !== true;
-    return new GraphQLError(isHidden ? message : errorTexts.localize(result.error), {
+    return new GraphQLError(isHidden ? message : errorI18n.localize(result.error), {
       // Kept for the call's ends and its span; never answered.
       cause: result.error,
       extensions: {
@@ -125,7 +125,7 @@ class GraphqlErrorsImpl implements GraphqlErrors {
     const leaves = error instanceof MultipleError ? error.leaves : [];
     return items.map((item, index) => {
       const leaf = leaves[index];
-      return leaf === undefined ? item : { ...item, message: errorTexts.localize(leaf) };
+      return leaf === undefined ? item : { ...item, message: errorI18n.localize(leaf) };
     });
   }
 }

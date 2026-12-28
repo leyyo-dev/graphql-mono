@@ -66,7 +66,7 @@ class ReportInputDto {
 }
 setFqn(ReportInputDto, 'lazy_test.ReportInputDto');
 
-/** A method decorator of a record, as `leyyo gen` writes it. */
+/** A method decorator of a record, as `leyyo extract` writes it. */
 interface RecordedMethod {
   readonly member: string;
   readonly decorator: string;
@@ -112,8 +112,8 @@ const resolverClass: Define = ({ fqn, query, mutation }) => {
 };
 
 /**
- * Registers the record of a `@Lazy()` resolver, as `src/leyyo.lazy.gen.ts` does: its methods as
- * `leyyo gen` read them from the class; `define` is what the class has when it is imported (they
+ * Registers the record of a `@Lazy()` resolver, as `src/leyyo/gen/lazy.ts` does: its methods as
+ * `leyyo extract` read them from the class; `define` is what the class has when it is imported (they
  * differ for a stale record). Every call gives a new FQN and field names.
  */
 const recordedResolver = (
@@ -202,7 +202,7 @@ describe('a @Lazy() resolver (common-1665)', () => {
   test('[graphql-t245] a load that fails answers a hidden error and the next call loads again; a stale record warns and its lost field fails', async () => {
     const lines = logger.$testCapture();
     const resolver = recordedResolver();
-    // The class renamed its query after leyyo gen wrote the record.
+    // The class renamed its query after leyyo extract wrote the record.
     const stale = recordedResolver((r) => resolverClass({ ...r, query: `${r.query}Renamed` }));
     const runtime = graphqlEngine.create();
     resolver.shouldFail = true;

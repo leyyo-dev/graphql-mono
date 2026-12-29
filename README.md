@@ -20,6 +20,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Application components for GraphQL APIs and resolvers._
+
 🟩 leyyo
 🟩 monorepo
 

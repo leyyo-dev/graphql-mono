@@ -365,7 +365,8 @@ instead of made:
 
 - `@GraphqlName('OrderFilter')` on a DTO class: the name of its type as it is, in both
   directions (no `Input` added); a generic type is still named after its arguments. A name GraphQL
-  does not take is `leyyo.graphql.invalid-name`; a name taken by another type still gets a number.
+  does not take is `leyyo.graphql.invalid-name`; a name taken by another type is
+  `leyyo.core.contract.name-clash`, as for a made name (never a number).
 - `graphqlUnions.name('SearchResult', [BikeDto, PartDto])`: a union has no class to carry a
   decorator, so it is named by its members, in any order, next to their `variants`. One set of
   members has one name, one name one set (`leyyo.graphql.union-name-conflict`).
